@@ -346,19 +346,88 @@ function impresionesDeTexto(texto: string): Printing[] {
   return arreglarImpresiones(impresiones, (x) => x, (x, rarity) => ({ ...x, rarity }));
 }
 
+/** Texto de la ficha de una carta en Yugipedia (una sola petición por carta; null si no se pudo). */
+const fichasPedidas = new Map<string, Promise<string | null>>();
+function fichaDeYugipedia(nombreIngles: string, signal?: AbortSignal): Promise<string | null> {
+  let p = fichasPedidas.get(nombreIngles);
+  if (!p) {
+    // Algunas cartas tienen página de desambiguación: la ficha es "Nombre (card)".
+    p = (async () => (await textoDeYugipedia(nombreIngles, signal)) ?? (await textoDeYugipedia(`${nombreIngles} (card)`, signal)))().catch(() => {
+      fichasPedidas.delete(nombreIngles);
+      return null;
+    });
+    fichasPedidas.set(nombreIngles, p);
+  }
+  return p;
+}
+
 /** Impresiones en inglés de una carta según Yugipedia (vacío si no se pudo consultar). */
 export function getYugipediaPrintings(nombreIngles: string, signal?: AbortSignal): Promise<Printing[]> {
   let p = impresionesPedidas.get(nombreIngles);
   if (!p) {
+    p = fichaDeYugipedia(nombreIngles, signal)
+      .then((texto) => (texto ? impresionesDeTexto(texto) : []))
+      .catch(() => {
+        impresionesPedidas.delete(nombreIngles);
+        return [];
+      });
+    impresionesPedidas.set(nombreIngles, p);
+  }
+  return p;
+}
+
+/*
+ * Artes que le faltan a YGOPRODeck. Triple Tactics Thrust tiene un dibujo nuevo
+ * en THE CHRONICLES DECK (CH01) y YGOPRODeck solo trae el de siempre. La ficha
+ * de Yugipedia numera los artes ("| image = 1; archivo… \n 2; archivo…"): los
+ * que pasan del número de imágenes de YGOPRODeck son los que faltan, y se piden
+ * sus direcciones a la API de imágenes de Yugipedia (solo la original: fuera de
+ * su web no da miniaturas, responde 403 "thumbsize-blocked").
+ */
+export interface ArteExtra {
+  /** Número del arte en Yugipedia (1 es el original). */
+  numero: number;
+  url: string;
+}
+const artesPedidos = new Map<string, Promise<ArteExtra[]>>();
+
+export function getYugipediaArtworks(nombreIngles: string, imagenesYgo: number): Promise<ArteExtra[]> {
+  const clave = `${nombreIngles}|${imagenesYgo}`;
+  let p = artesPedidos.get(clave);
+  if (!p) {
     p = (async () => {
-      // Algunas cartas tienen página de desambiguación: la ficha es "Nombre (card)".
-      const texto = (await textoDeYugipedia(nombreIngles, signal)) ?? (await textoDeYugipedia(`${nombreIngles} (card)`, signal));
-      return texto ? impresionesDeTexto(texto) : [];
+      const texto = await fichaDeYugipedia(nombreIngles);
+      const campo = texto ? /\|\s*image\s*=([\s\S]*?)(?=\n\s*\||\n\}\})/.exec(texto)?.[1] : undefined;
+      if (!campo) return [];
+      // Una línea por arte: "2; TripleTacticsThrust-CH01-EN-UR-1E.png; …". El primer archivo es la carta.
+      const archivos = new Map<number, string>();
+      for (const linea of campo.split('\n')) {
+        const [num, archivo] = linea.split(';').map((x) => x.trim());
+        const n = Number(num);
+        if (Number.isInteger(n) && n > imagenesYgo && archivo && !archivos.has(n)) archivos.set(n, archivo);
+      }
+      if (archivos.size === 0) return [];
+      const url = new URL(YUGIPEDIA);
+      const params = { action: 'query', prop: 'imageinfo', iiprop: 'url', format: 'json', formatversion: '2', origin: '*', titles: [...archivos.values()].map((a) => `File:${a}`).join('|') };
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+      const res = await fetch(url, { headers: { 'Api-User-Agent': 'YugiTracker (coleccion personal)' } });
+      if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+      const json = (await res.json()) as {
+        query?: { normalized?: { from: string; to: string }[]; pages?: { title: string; imageinfo?: { url?: string }[] }[] };
+      };
+      const titulo = new Map((json.query?.normalized ?? []).map((x) => [x.to, x.from]));
+      const porArchivo = new Map((json.query?.pages ?? []).map((pg) => [(titulo.get(pg.title) ?? pg.title).replace(/^File:/, ''), pg.imageinfo?.[0]]));
+      const artes: ArteExtra[] = [];
+      for (const [numero, archivo] of [...archivos].sort((a, b) => a[0] - b[0])) {
+        const info = porArchivo.get(archivo);
+        if (info?.url) artes.push({ numero, url: info.url });
+      }
+      return artes;
     })().catch(() => {
-      impresionesPedidas.delete(nombreIngles);
+      artesPedidos.delete(clave);
       return [];
     });
-    impresionesPedidas.set(nombreIngles, p);
+    artesPedidos.set(clave, p);
   }
   return p;
 }

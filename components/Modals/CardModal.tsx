@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card, CardSet, CardCondition } from '../../types';
 import { formatMoney, normalizeStr, generateId, getCardMarketLink, getCardMarketProductLink, getRarityColor, ID_ALL, getConditionMeta, analyzeCardType, CARD_BACK_IMG } from '../../utils';
-import { FICHA_GALERIA_MIN, getCardDetails, getYugipediaPrintings } from '../../services/cardService';
+import { FICHA_GALERIA_MIN, getCardDetails, getYugipediaArtworks, getYugipediaPrintings, type ArteExtra } from '../../services/cardService';
 import { CardMarketValue } from '../CardMarketValue';
 import { IDIOMAS, LanguageFlag } from '../LanguageFlag';
 import { NAME_COLORS } from '../nameColors';
@@ -391,13 +391,31 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
     );
   }, [apiData]);
 
+  // 1b. Artes que YGOPRODeck no tiene (el dibujo nuevo de CH01), de Yugipedia.
+  const [artesYugipedia, setArtesYugipedia] = useState<{ id: number; artes: ArteExtra[] } | null>(null);
+  useEffect(() => {
+    if (!apiData?.name || apiData.id >= FICHA_GALERIA_MIN) return;
+    let vivo = true;
+    const id = apiData.id;
+    getYugipediaArtworks(apiData.name, uniqueOfficialImages.length).then(artes => {
+      if (vivo) setArtesYugipedia({ id, artes });
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [apiData, uniqueOfficialImages.length]);
+  const artesExtra = useMemo(
+    () => (artesYugipedia && artesYugipedia.id === apiData?.id ? artesYugipedia.artes.filter(a => !uniqueOfficialImages.some(o => o.image_url === a.url)) : []),
+    [artesYugipedia, apiData, uniqueOfficialImages],
+  );
+
   // 2. Custom History Arts (Remove if it exists in Official Images)
   const uniqueHistoryArts = useMemo(() => {
     const rawHistory = apiData ? (state.db.customArts?.[apiData.id] || []) : [];
     return rawHistory.filter(url => 
-        !uniqueOfficialImages.some(official => official.image_url === url)
+        !uniqueOfficialImages.some(official => official.image_url === url) && !artesExtra.some(a => a.url === url)
     );
-  }, [apiData, state.db.customArts, uniqueOfficialImages]);
+  }, [apiData, state.db.customArts, uniqueOfficialImages, artesExtra]);
 
   const isValidSelection = formData.moveToFolder && formData.moveToFolder !== ID_ALL && state.db.folders.some(f => f.id === formData.moveToFolder);
   const selectValue = isValidSelection ? formData.moveToFolder : '';
@@ -616,7 +634,7 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
                         )}
 
                         <div className="order-2 md:order-none bg-bg-panel p-3 rounded-lg border border-border-base">
-                            <label className="text-xs text-muted block mb-2">Variaciones de Arte ({uniqueOfficialImages.length + uniqueHistoryArts.length})</label>
+                            <label className="text-xs text-muted block mb-2">Variaciones de Arte ({uniqueOfficialImages.length + artesExtra.length + uniqueHistoryArts.length})</label>
                             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide mask-fade-r">
                                 {uniqueOfficialImages.map(img => (
                                     <img 
@@ -626,6 +644,16 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
                                         className={`w-12 h-16 object-cover rounded cursor-pointer transition-all border-2 ${selectedImg === img.image_url && !customImg ? 'border-primary opacity-100' : 'border-transparent opacity-50 hover:opacity-80'}`}
                                         alt="Official Art"
                                         title={`ID: ${img.id}`}
+                                    />
+                                ))}
+                                {artesExtra.map(arte => (
+                                    <img
+                                        key={`yp-${arte.numero}`}
+                                        src={arte.url}
+                                        onClick={() => { setSelectedImg(arte.url); setCustomImg(''); }}
+                                        className={`w-12 h-16 object-cover rounded cursor-pointer transition-all border-2 ${selectedImg === arte.url && !customImg ? 'border-primary opacity-100' : 'border-transparent opacity-50 hover:opacity-80'}`}
+                                        alt="Arte alternativo"
+                                        title={`Arte ${arte.numero} (no está en la base de datos; sacado de Yugipedia)`}
                                     />
                                 ))}
                                 {uniqueHistoryArts.length > 0 && <div className="w-[1px] bg-border-base mx-1 shrink-0" />}

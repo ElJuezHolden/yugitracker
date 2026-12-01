@@ -714,7 +714,23 @@ function expansionDe(nombreSet, cartasSet) {
   const empatadas = candidatas.filter((c) => c.cobertura >= candidatas[0].cobertura - 0.1);
   const fecha = lanzamiento.get(nombreSet);
   if (fecha && fecha >= FECHA_FIABLE) {
-    const conDistancia = empatadas.map((c) => ({ ...c, dist: distanciaFechas(c.id, cartasSet, fecha) }));
+    /*
+     * Una expansión casi sin precios no es la del set inglés si hay otra que sí
+     * los tiene. THE CHRONICLES DECK: The Fallen & The Virtuous (CH01) tiene dos
+     * en Cardmarket con sus 50 cartas: la buena, dada de alta el 14 de octubre
+     * con la preventa (todas con precio), y otra del 27, más cerca de la salida
+     * (24 de octubre), con 8 productos con precio de 56 (otra edición). Por la
+     * fecha ganaba la segunda: tres cartas con precios de otra edición y el
+     * resto sin precio.
+     */
+    const conPrecio = (exp) => {
+      let con = 0;
+      for (const n of cartasSet.keys()) if ((expansiones.get(exp).get(n) ?? []).some((p) => precioProducto.has(p.idProduct))) con++;
+      return con / cartasSet.size;
+    };
+    const conPrecios = empatadas.filter((c) => conPrecio(c.id) >= 0.5);
+    const entreEstas = conPrecios.length ? conPrecios : empatadas;
+    const conDistancia = entreEstas.map((c) => ({ ...c, dist: distanciaFechas(c.id, cartasSet, fecha) }));
     const mejor = conDistancia.reduce((a, b) => (b.dist < a.dist || (b.dist === a.dist && b.parecido > a.parecido) ? b : a));
     if (cartasSet.size < DIMINUTO && !(mejor.dist <= 400)) return null;
     return mejor.id;
