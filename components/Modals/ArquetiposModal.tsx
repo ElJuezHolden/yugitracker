@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertTriangle, Check, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Eye, EyeOff, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card } from '../../types';
 import { ID_ALL, normalizeStr } from '../../utils';
@@ -195,6 +195,22 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     };
   }, [state.db.cards]);
 
+  /*
+   * Cartas ocultas en esta carpeta: del arquetipo, pero que no se quieren ver
+   * (no se coleccionan). No salen en la lista ni cuentan como que faltan ni como
+   * nuevas; se pueden ver aparte y volver a mostrar.
+   */
+  const ocultas = useMemo(() => new Set(carpeta?.arquetiposOcultas ?? []), [carpeta]);
+  const alternarOculta = (id: number) => {
+    if (!carpeta) return;
+    const lista = carpeta.arquetiposOcultas ?? [];
+    dispatch({
+      type: 'SET_FOLDER_ARQUETIPOS',
+      payload: { id: carpeta.id, arquetiposOcultas: lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id] },
+    });
+  };
+  const [verOcultas, setVerOcultas] = useState(false);
+
   const filas = useMemo(() => {
     if (!lista) return [];
     const dia = hoy();
@@ -212,18 +228,23 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         // Nueva si algún arquetipo suyo ya se había mirado y en ninguno estaba.
         nueva: x.de.some((a) => yaVistos.has(a)) && !x.de.some((a) => yaVistos.get(a)?.has(x.carta.id)) && esReciente(x),
         proxima: x.salidaTcg != null && x.salidaTcg > dia,
+        oculta: ocultas.has(x.carta.id),
       };
     });
-  }, [lista, copiasDe, carpetaId, yaVistos]);
+  }, [lista, copiasDe, carpetaId, yaVistos, ocultas]);
 
   // Ver solo las nuevas (hasta que se marquen como vistas: entonces vuelve a todas).
   const [soloNuevas, setSoloNuevas] = useState(false);
-  const esNuevaVisible = (f: (typeof filas)[number]) => f.nueva && (conOcg || f.salidaTcg != null);
+  const esNuevaVisible = (f: (typeof filas)[number]) => f.nueva && !f.oculta && (conOcg || f.salidaTcg != null);
   const mostrandoNuevas = soloNuevas && filas.some(esNuevaVisible);
-  const visibles = filas.filter(
-    (f) => entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted') && (!mostrandoNuevas || esNuevaVisible(f)),
-  );
-  const contables = filas.filter(entra);
+  const numOcultas = filas.filter((f) => f.oculta).length;
+  const mostrandoOcultas = verOcultas && numOcultas > 0;
+  const visibles = mostrandoOcultas
+    ? filas.filter((f) => f.oculta)
+    : filas.filter(
+        (f) => !f.oculta && entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted') && (!mostrandoNuevas || esNuevaVisible(f)),
+      );
+  const contables = filas.filter((f) => !f.oculta && entra(f));
   const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
   const nuevas = filas.filter(esNuevaVisible);
 
@@ -314,6 +335,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     setElegidos(null);
                     setVerFuera(false);
                     setSoloNuevas(false);
+                    setVerOcultas(false);
                   }}
                   className="bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
                   aria-label="Carpeta"
@@ -411,6 +433,18 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <input type="checkbox" className="accent-primary" checked={conOcg} onChange={(e) => setConOcg(e.target.checked)} />
                     Con las de solo Japón
                   </label>
+                  {numOcultas > 0 && !mostrandoFuera && (
+                    <button
+                      type="button"
+                      onClick={() => setVerOcultas((v) => !v)}
+                      aria-pressed={mostrandoOcultas}
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${mostrandoOcultas ? 'border-main/40 bg-main/10 text-main' : 'border-border-base text-muted hover:text-main hover:bg-main/5'}`}
+                      title="Cartas del arquetipo que has ocultado en esta carpeta"
+                    >
+                      <EyeOff size={12} />
+                      {mostrandoOcultas ? 'Volver a la lista' : `Ver ${numOcultas === 1 ? 'la oculta' : `las ${numOcultas} ocultas`}`}
+                    </button>
+                  )}
                   {fuera && fuera.length > 0 && (
                     <button
                       type="button"
@@ -486,12 +520,12 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
               ) : (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3">
                   {visibles.map((f) => (
+                    <div key={f.carta.id} className="relative group/ficha">
                     <button
-                      key={f.carta.id}
                       type="button"
                       onClick={() => (f.copia && f.estado !== 'wanted' ? onOpenCard(f.copia) : carpeta && onAddCard(f.carta, carpeta.id))}
                       title={f.copia && f.estado !== 'wanted' ? 'Abrir tu copia' : `Añadir a «${carpeta?.name}»`}
-                      className={`relative text-left rounded-lg border bg-bg-panel p-1.5 flex flex-col gap-1 hover:border-primary/60 transition-colors ${f.nueva ? 'border-primary ring-1 ring-primary/40' : 'border-border-base'}`}
+                      className={`w-full h-full relative text-left rounded-lg border bg-bg-panel p-1.5 flex flex-col gap-1 hover:border-primary/60 transition-colors ${f.oculta ? 'opacity-50' : ''} ${f.nueva && !f.oculta ? 'border-primary ring-1 ring-primary/40' : 'border-border-base'}`}
                     >
                       <img
                         src={f.carta.card_images[0]?.image_url_small}
@@ -511,6 +545,17 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                         {f.salidaTcg == null && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Solo Japón</span>}
                       </span>
                     </button>
+                    {/* Ocultar en esta carpeta (o volver a mostrar): se ve al pasar el ratón, y siempre en las ocultas. */}
+                    <button
+                      type="button"
+                      onClick={() => alternarOculta(f.carta.id)}
+                      className={`absolute top-2.5 right-2.5 p-1 rounded-md bg-black/75 text-white hover:bg-black transition-opacity ${f.oculta ? 'opacity-100' : 'opacity-0 group-hover/ficha:opacity-100 focus:opacity-100'}`}
+                      title={f.oculta ? 'Volver a mostrarla en esta carpeta' : 'Ocultarla en esta carpeta (no la quieres)'}
+                      aria-label={f.oculta ? 'Volver a mostrar' : 'Ocultar en esta carpeta'}
+                    >
+                      {f.oculta ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -527,6 +572,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   <span className="text-red-300">{cuenta('wanted')} wanted</span>
                   <span>{cuenta('falta')} te faltan</span>
                   {nuevas.length > 0 && <span className="text-primary">{nuevas.length} {nuevas.length === 1 ? 'nueva' : 'nuevas'}</span>}
+                  {numOcultas > 0 && <span>{numOcultas} {numOcultas === 1 ? 'oculta' : 'ocultas'}</span>}
                   {fuera && fuera.length > 0 && <span className="text-amber-300">{fuera.length} de la carpeta fuera del arquetipo</span>}
                   <span className="ml-auto">{mostrandoFuera ? 'Pulsa una para abrirla y moverla de carpeta si no encaja' : 'Pulsa una que falte para añadirla a la carpeta'}</span>
                 </>

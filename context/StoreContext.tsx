@@ -55,7 +55,7 @@ type Action =
   // DB Actions
   | { type: 'SAVE_FOLDER'; payload: Folder }
   | { type: 'SET_FOLDER_ALBUM'; payload: { id: string; album: AlbumEstilo | undefined } }
-  | { type: 'SET_FOLDER_ARQUETIPOS'; payload: { id: string } & Partial<Pick<Folder, 'arquetipos' | 'arquetiposDescartados' | 'arquetiposVistos'>> }
+  | { type: 'SET_FOLDER_ARQUETIPOS'; payload: { id: string } & Partial<Pick<Folder, 'arquetipos' | 'arquetiposDescartados' | 'arquetiposVistos' | 'arquetiposOcultas'>> }
   | { type: 'DELETE_FOLDER'; payload: string }
   | { type: 'DELETE_FOLDERS'; payload: string[] }
   | { type: 'RESTORE_FOLDER'; payload: { folder: Folder; index: number } }
@@ -274,6 +274,7 @@ const reducer = (state: AppState, action: Action): AppState => {
             arquetipos: action.payload.arquetipos ?? f.arquetipos,
             arquetiposDescartados: action.payload.arquetiposDescartados ?? f.arquetiposDescartados,
             arquetiposVistos: action.payload.arquetiposVistos ?? f.arquetiposVistos,
+            arquetiposOcultas: action.payload.arquetiposOcultas ?? f.arquetiposOcultas,
         } : f);
       } else {
         // New Folder: Initialize with defaults

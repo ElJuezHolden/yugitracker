@@ -21,6 +21,8 @@ export interface Folder {
   arquetiposDescartados?: string[];
   /** Por arquetipo, las cartas (id) que ya se habían visto: las demás salen como nuevas. */
   arquetiposVistos?: Record<string, number[]>;
+  /** Cartas (id) de sus arquetipos que no se quieren ver en esta carpeta (ni cuentan como que faltan). */
+  arquetiposOcultas?: number[];
 }
 
 /** Colores del álbum de una carpeta. Lo que no se indica, por defecto. */
