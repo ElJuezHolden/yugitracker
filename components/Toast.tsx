@@ -12,16 +12,21 @@ export const ToastContainer: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 flex flex-col gap-3 z-[2000] pointer-events-none items-end">
+    /*
+      Arriba en el centro: abajo a la derecha tapaban el botón Confirmar/Guardar
+      de las ventanas ("Carta añadida" encima de Confirmar). Arriba, en el centro,
+      ninguna ventana tiene botones (el título va a la izquierda y cerrar a la derecha).
+    */
+    <div className="fixed top-3 left-1/2 -translate-x-1/2 flex flex-col gap-3 z-[2000] pointer-events-none items-center w-max max-w-[calc(100vw-1.5rem)]">
       <AnimatePresence>
         {state.ui.toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
             transition={{ duration: 0.25, ease: "easeOut" }}
-            className={`relative overflow-hidden pointer-events-auto px-4 py-3 rounded-lg shadow-2xl border-l-4 text-white font-medium min-w-[300px] flex items-center justify-between backdrop-blur-md gap-4 ${
+            className={`relative overflow-hidden pointer-events-auto px-4 py-3 rounded-lg shadow-2xl border-l-4 text-white font-medium min-w-[min(300px,calc(100vw-1.5rem))] flex items-center justify-between backdrop-blur-md gap-4 ${
               t.type === 'err' 
                 ? 'bg-zinc-800/95 border-red-500' 
                 : 'bg-zinc-800/95 border-primary'
