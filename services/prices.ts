@@ -405,9 +405,21 @@ const trozosDe = (ids: number[]) => [...new Set(ids.map((id) => id % TROZOS))];
 interface ArchivoAlias {
   v: number;
   alias: Record<string, number>;
+  /** Número → nombre en Cardmarket, de las cartas que allí se llaman distinto (las Skill: "X (Skill)"). */
+  nombresCm?: Record<string, string>;
 }
+/** Lo último que se leyó de alias.json (para nombreEnCardmarket, que no puede esperar). */
+let aliasLeido: ArchivoAlias | null = null;
+
+/** El nombre de la carta en Cardmarket (para su página): el de YGOPRODeck salvo que allí se llame de otra forma. */
+export function nombreEnCardmarket(apiId: number, nombre: string): string {
+  const numero = aliasLeido?.alias[apiId] ?? apiId;
+  return aliasLeido?.nombresCm?.[numero] ?? nombre;
+}
+
 async function numerosBuenos(ids: number[]): Promise<Map<number, number>> {
   const archivo = await pedir<ArchivoAlias>('alias.json', 1);
+  if (archivo) aliasLeido = archivo;
   const buenos = new Map<number, number>();
   for (const id of ids) {
     const bueno = archivo?.alias[id];

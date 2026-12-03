@@ -332,6 +332,7 @@ export const getCardMarketProductLink = (idProduct: number): string =>
   `https://www.cardmarket.com/es/YuGiOh/Products?idProduct=${idProduct}&${CARDMARKET_FILTROS}`;
 
 export const getCardMarketLink = (name: string): string => {
-  const clean = name.replace(/[^a-zA-Z0-9 ]/g, "").replace(/\s+/g, "-");
+  // Las Skill: en YGOPRODeck "X (Skill Card)", en Cardmarket "X (Skill)".
+  const clean = name.replace(/\(Skill Card\)\s*$/i, '(Skill)').replace(/[^a-zA-Z0-9 ]/g, "").replace(/\s+/g, "-");
   return `https://www.cardmarket.com/es/YuGiOh/Cards/${clean}?${CARDMARKET_FILTROS}`;
 };

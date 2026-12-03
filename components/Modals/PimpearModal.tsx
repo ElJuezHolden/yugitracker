@@ -7,6 +7,7 @@ import type { Card } from '../../types';
 import { ID_ALL, formatMoney, getCardMarketLink, getCardMarketProductLink, getRarityColor, getRarityWeight, normalizeStr } from '../../utils';
 import { isPlaceholderRarity } from '../../services/versiones';
 import { codigoDeCopia } from '../../services/codigosEs';
+import { nombreEnCardmarket } from '../../services/prices';
 import { displayName, useNameMode, useSpanishNames } from '../useCardName';
 
 /*
@@ -173,7 +174,7 @@ export function PimpearModal({ onClose, onOpenCard }: Props) {
                       {nombre(f.copia)}
                     </button>
                     <a
-                      href={getCardMarketLink(f.copia.name)}
+                      href={getCardMarketLink(nombreEnCardmarket(f.copia.apiId, f.copia.name))}
                       target="_blank"
                       rel="noreferrer"
                       className="text-muted hover:text-primary shrink-0"

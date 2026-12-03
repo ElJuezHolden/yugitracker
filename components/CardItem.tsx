@@ -13,6 +13,7 @@ import { ANCHO_IMAGEN_PEQUENA, ANCHO_SIN_EFECTOS, CARTAS_SIN_EFECTOS, CARTAS_SIN
 import { LanguageFlag, nombreIdioma } from './LanguageFlag';
 import { useCardName } from './useCardName';
 import { usePrices } from '../context/PricesContext';
+import { nombreEnCardmarket } from '../services/prices';
 import { useCardPointer } from './useCardPointer';
 import { codigoDeCopia } from '../services/codigosEs';
 
@@ -129,7 +130,7 @@ function EnlacesCardmarket({ card, idProduct }: { card: Card; idProduct: number 
     >
       <span className="px-1.5 py-1 bg-[#0098c0] flex items-center @max-[210px]:hidden" title="Cardmarket">CM</span>
       <a
-        href={getCardMarketLink(card.name)}
+        href={getCardMarketLink(nombreEnCardmarket(card.apiId, card.name))}
         target="_blank"
         rel="noreferrer"
         className="flex items-center gap-1 px-1.5 py-1 hover:bg-[#009ac0] transition-colors"

@@ -258,9 +258,30 @@ const ID_EXTRA = 2_000_000_000;
 const cartasExtra = [];
 /** Nombre de Cardmarket (normalizado) → el de la carta de YGOPRODeck, cuando no coinciden. */
 const otroNombre = new Map();
+/** Nombre de Cardmarket normalizado → tal cual lo escribe Cardmarket (para enlazar a su página en la web). */
+const nombreCmTalCual = new Map();
+/*
+ * Cartas Skill (Speed Duel). Cardmarket les pone "(Skill)" (o "(Skills)")
+ * detrás: "Ancient Fusion (Skill)", "Land of the Ojamas (Skill)". YGOPRODeck las
+ * llama sin nada o, si coinciden con una carta normal, con "(Skill Card)". Por
+ * nombre no casaba ninguna de esas: de 124 Skill, solo 20 tenían precio.
+ */
+let skillsCasadas = 0;
+{
+  const skillsYgo = new Map();
+  for (const c of cartas) if (/skill/i.test(c.type ?? '')) skillsYgo.set(norm(c.name.replace(/\s*\(Skill Card\)$/i, '')), norm(c.name));
+  for (const p of productos) {
+    const m = /^(.*?)\s*\(Skills?\)$/.exec(p.name.trim());
+    const deYgo = m ? skillsYgo.get(norm(m[1])) : undefined;
+    if (!deYgo || otroNombre.has(norm(p.name))) continue;
+    otroNombre.set(norm(p.name), deYgo);
+    nombreCmTalCual.set(norm(p.name), p.name.trim());
+    skillsCasadas++;
+  }
+}
 try {
   const nombresYgo = new Set(cartas.map((c) => norm(c.name)));
-  const candidatos = [...new Set(productos.filter((p) => !nombresYgo.has(norm(p.name))).map((p) => p.name.trim()))];
+  const candidatos = [...new Set(productos.filter((p) => !nombresYgo.has(norm(p.name)) && !otroNombre.has(norm(p.name))).map((p) => p.name.trim()))];
   /** Set de YGOPRODeck por nombre, y el más grande de cada prefijo (para sets que YGOPRODeck no tiene). */
   const setsYgoPorNombre = new Set(setsYgo.map((x) => x.set_name));
   const mayorPorPrefijo = new Map();
@@ -343,6 +364,7 @@ try {
     const real = Number.isFinite(password) ? idsYgo.get(password) : undefined;
     if (real) {
       otroNombre.set(norm(nombre), norm(real.name));
+      nombreCmTalCual.set(norm(nombre), nombre);
       continue;
     }
     const impresiones = [];
@@ -1880,7 +1902,19 @@ try {
       numAlias++;
     }
   }
-  await writeFile(join(CARPETA, 'alias.json'), JSON.stringify({ v: 1, actualizado: hoy, alias }));
+  /*
+   * Y el nombre de Cardmarket de las cartas que allí se llaman distinto (las
+   * Skill, "Kuwagata alpha"…): con el de YGOPRODeck, el enlace "Todas" de la web
+   * llevaba a una página que no existe ("Land-of-the-Ojamas-Skill-Card").
+   */
+  const idsPorNombre = new Map();
+  for (const c of cartas) idsPorNombre.set(norm(c.name), [...(idsPorNombre.get(norm(c.name)) ?? []), c.id]);
+  const nombresCm = {};
+  for (const [deCm, deYgo] of otroNombre) {
+    const talCual = nombreCmTalCual.get(deCm);
+    if (talCual) for (const id of idsPorNombre.get(deYgo) ?? []) nombresCm[id] = talCual;
+  }
+  await writeFile(join(CARPETA, 'alias.json'), JSON.stringify({ v: 1, actualizado: hoy, alias, nombresCm }));
 } catch (e) {
   console.warn(`No se pudo escribir la lista de números de artes alternativos: ${e.message}`);
 }
@@ -1930,5 +1964,5 @@ try {
   // Sin archivo de nombres no hay nada que completar.
 }
 console.log(
-  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas, ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta; ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
+  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas, ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta (${skillsCasadas} de cartas Skill); ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
 );

@@ -13,7 +13,7 @@ import EditionHologram from '../EditionHologram';
 import { useCardPointer } from '../useCardPointer';
 import { displayName, useNameMode, useSpanishNames } from '../useCardName';
 import { useCardmarketPrices, usePrices } from '../../context/PricesContext';
-import { leftoverFor, resolvePrintingKey, versionPrice } from '../../services/prices';
+import { leftoverFor, nombreEnCardmarket, resolvePrintingKey, versionPrice } from '../../services/prices';
 import { codigoDeCopia, codigoEspanol } from '../../services/codigosEs';
 import { RAREZA_ESPECIAL, claveVersion, conVariantesEspeciales, cruzarVersiones, sameRarity } from '../../services/versiones';
 import { ExternalLink, Check, Loader2, Star, ShieldAlert, Target, Info, Calendar, Database, Sparkles, Search, Palette, ArrowLeft } from 'lucide-react';
@@ -570,7 +570,7 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
                 <div className="flex items-stretch rounded overflow-hidden text-xs font-bold text-white bg-[#00b4e2]">
                     <span className="px-2.5 py-1.5 bg-[#0098c0] hidden sm:flex items-center">Cardmarket</span>
                     <a
-                        href={apiData ? getCardMarketLink(apiData.name) : '#'}
+                        href={apiData ? getCardMarketLink(nombreEnCardmarket(apiData.id, apiData.name)) : '#'}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1 px-2.5 py-1.5 hover:bg-[#009ac0] transition-colors"
