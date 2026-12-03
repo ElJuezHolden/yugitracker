@@ -333,6 +333,11 @@ export const getCardMarketProductLink = (idProduct: number): string =>
 
 export const getCardMarketLink = (name: string): string => {
   // Las Skill: en YGOPRODeck "X (Skill Card)", en Cardmarket "X (Skill)".
-  const clean = name.replace(/\(Skill Card\)\s*$/i, '(Skill)').replace(/[^a-zA-Z0-9 ]/g, "").replace(/\s+/g, "-");
+  // Los guiones se quedan: "Red-Eyes" es "Red-Eyes" en la dirección, no "RedEyes".
+  const clean = name
+    .replace(/\(Skill Card\)\s*$/i, '(Skill)')
+    .replace(/[^a-zA-Z0-9 -]/g, '')
+    .trim()
+    .replace(/[\s-]+/g, '-');
   return `https://www.cardmarket.com/es/YuGiOh/Cards/${clean}?${CARDMARKET_FILTROS}`;
 };

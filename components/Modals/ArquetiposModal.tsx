@@ -216,12 +216,16 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     });
   }, [lista, copiasDe, carpetaId, yaVistos]);
 
+  // Ver solo las nuevas (hasta que se marquen como vistas: entonces vuelve a todas).
+  const [soloNuevas, setSoloNuevas] = useState(false);
+  const esNuevaVisible = (f: (typeof filas)[number]) => f.nueva && (conOcg || f.salidaTcg != null);
+  const mostrandoNuevas = soloNuevas && filas.some(esNuevaVisible);
   const visibles = filas.filter(
-    (f) => entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted'),
+    (f) => entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted') && (!mostrandoNuevas || esNuevaVisible(f)),
   );
   const contables = filas.filter(entra);
   const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
-  const nuevas = filas.filter((f) => f.nueva && (conOcg || f.salidaTcg != null));
+  const nuevas = filas.filter(esNuevaVisible);
 
   /*
    * Cartas de la carpeta que no son de ninguno de sus arquetipos (ni miembro,
@@ -309,6 +313,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     setCarpetaId(e.target.value);
                     setElegidos(null);
                     setVerFuera(false);
+                    setSoloNuevas(false);
                   }}
                   className="bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
                   aria-label="Carpeta"
@@ -419,9 +424,20 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     </button>
                   )}
                   {nuevas.length > 0 && !mostrandoFuera && (
-                    <button type="button" onClick={marcarVistas} className="ml-auto flex items-center gap-1 text-primary hover:underline">
-                      <Check size={13} /> {nuevas.length === 1 ? 'Marcar la nueva como vista' : `Marcar las ${nuevas.length} nuevas como vistas`}
-                    </button>
+                    <span className="ml-auto flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSoloNuevas((v) => !v)}
+                        aria-pressed={mostrandoNuevas}
+                        className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${mostrandoNuevas ? 'border-primary bg-primary/15 text-main' : 'border-primary/40 text-primary hover:bg-primary/10'}`}
+                      >
+                        <Sparkles size={12} />
+                        {mostrandoNuevas ? 'Ver todas' : nuevas.length === 1 ? 'Ver la nueva' : `Ver las ${nuevas.length} nuevas`}
+                      </button>
+                      <button type="button" onClick={marcarVistas} className="flex items-center gap-1 text-primary hover:underline">
+                        <Check size={13} /> {nuevas.length === 1 ? 'Marcar la nueva como vista' : `Marcar las ${nuevas.length} nuevas como vistas`}
+                      </button>
+                    </span>
                   )}
                 </div>
               )}
