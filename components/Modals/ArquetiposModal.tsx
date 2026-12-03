@@ -26,7 +26,11 @@ interface Props {
   onOpenCard: (card: Card) => void;
 }
 
-type Estado = 'aqui' | 'otra' | 'wanted' | 'falta';
+/*
+ * Solo cuenta la carpeta elegida: si la carta está en otra carpeta, en esta
+ * falta igual (antes salía "En «otra carpeta»" y no contaba como que faltaba).
+ */
+type Estado = 'aqui' | 'wanted' | 'falta';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fechaCorta = (d: string) => d.split('-').reverse().join('/');
@@ -181,7 +185,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     (f.papel === 'miembro' || (f.papel === 'apoyo' ? conApoyo : conRelacionadas)) && (conOcg || f.salidaTcg != null);
   const [conOcg, setConOcg] = useState(false);
 
-  const nombreCarpeta = useMemo(() => new Map(state.db.folders.map((f) => [f.id, f.name])), [state.db.folders]);
   /*
    * Tus copias, por número y por nombre en inglés. Por número no basta: una carta
    * con varios artes tiene un número por arte, y YGOPRODeck no siempre da el
@@ -225,15 +228,13 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     if (!lista) return [];
     const dia = hoy();
     return lista.map((x) => {
-      const copias = copiasDe(x.carta);
-      const tenidas = copias.filter((c) => !c.isWanted);
-      const aqui = tenidas.find((c) => c.folderId === carpetaId);
-      const otra = tenidas.find((c) => c.folderId !== carpetaId);
-      const wanted = copias.find((c) => c.isWanted);
-      const estado: Estado = aqui ? 'aqui' : otra ? 'otra' : wanted ? 'wanted' : 'falta';
+      const enLaCarpeta = copiasDe(x.carta).filter((c) => c.folderId === carpetaId);
+      const aqui = enLaCarpeta.find((c) => !c.isWanted);
+      const wanted = enLaCarpeta.find((c) => c.isWanted);
+      const estado: Estado = aqui ? 'aqui' : wanted ? 'wanted' : 'falta';
       return {
         ...x,
-        copia: aqui ?? otra ?? wanted ?? null,
+        copia: aqui ?? wanted ?? null,
         estado,
         // Nueva si algún arquetipo suyo ya se había mirado y en ninguno estaba.
         nueva: x.de.some((a) => yaVistos.has(a)) && !x.de.some((a) => yaVistos.get(a)?.has(x.carta.id)) && esReciente(x),
@@ -304,7 +305,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
 
   const ESTADO: Record<Estado, { texto: (f: (typeof filas)[number]) => string; clase: string }> = {
     aqui: { texto: () => 'En la carpeta', clase: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-    otra: { texto: (f) => `En «${nombreCarpeta.get(f.copia?.folderId ?? '') ?? 'otra'}»`, clase: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
     wanted: { texto: () => 'WANTED', clase: 'bg-red-500/15 text-red-300 border-red-500/30' },
     falta: { texto: () => 'Falta', clase: 'bg-main/5 text-muted border-border-base' },
   };
@@ -327,7 +327,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
             <h3 id="titulo-arquetipos" className="font-bold text-lg text-main flex items-center gap-2">
               <Layers size={18} className="text-primary" /> Arquetipos de tus carpetas
             </h3>
-            <p className="text-xs text-muted">Qué cartas de cada arquetipo tienes en la carpeta, cuáles en otra y cuáles te faltan.</p>
+            <p className="text-xs text-muted">Qué cartas de cada arquetipo tienes en la carpeta y cuáles te faltan en ella.</p>
           </div>
           <button onClick={onClose} aria-label="Cerrar" className="p-1 hover:bg-main/10 rounded text-main/70 hover:text-main shrink-0">
             <X size={20} />
@@ -498,9 +498,9 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                 </div>
               )}
 
-              {/* Cuánto llevas del arquetipo: en la carpeta, en otras carpetas y wanted. */}
+              {/* Cuánto llevas del arquetipo en la carpeta (y las wanted). */}
               {arquetipo && lista && contables.length > 0 && (
-                <div className="flex items-center gap-3" title={`${cuenta('aqui')} en la carpeta · ${cuenta('otra')} en otras carpetas · ${cuenta('wanted')} wanted · ${cuenta('falta')} te faltan`}>
+                <div className="flex items-center gap-3" title={`${cuenta('aqui')} en la carpeta · ${cuenta('wanted')} wanted · ${cuenta('falta')} te faltan`}>
                   <div
                     className="flex-1 h-2.5 rounded-full bg-main/10 overflow-hidden flex"
                     role="progressbar"
@@ -510,7 +510,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     aria-valuenow={cuenta('aqui')}
                   >
                     <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${parte('aqui')}%` }} />
-                    <div className="h-full bg-sky-400/80 transition-all duration-500" style={{ width: `${parte('otra')}%` }} />
                     <div className="h-full bg-red-400/70 transition-all duration-500" style={{ width: `${parte('wanted')}%` }} />
                   </div>
                   <span className="text-xs text-main whitespace-nowrap">
@@ -623,7 +622,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <b className="text-main">{arquetipo}</b>: {contables.length} cartas
                   </span>
                   <span className="text-emerald-300">{cuenta('aqui')} en la carpeta</span>
-                  <span className="text-sky-300">{cuenta('otra')} en otras carpetas</span>
                   <span className="text-red-300">{cuenta('wanted')} wanted</span>
                   <span>{cuenta('falta')} te faltan</span>
                   {nuevas.length > 0 && <span className="text-primary">{nuevas.length} {nuevas.length === 1 ? 'nueva' : 'nuevas'}</span>}
