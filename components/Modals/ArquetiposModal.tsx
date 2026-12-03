@@ -246,6 +246,8 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
       );
   const contables = filas.filter((f) => !f.oculta && entra(f));
   const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
+  /** Partes de la barra de progreso, en % del total (sin las ocultas, con los filtros). */
+  const parte = (e: Estado) => (contables.length ? (cuenta(e) / contables.length) * 100 : 0);
   const nuevas = filas.filter(esNuevaVisible);
 
   /*
@@ -473,6 +475,27 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                       </button>
                     </span>
                   )}
+                </div>
+              )}
+
+              {/* Cuánto llevas del arquetipo: en la carpeta, en otras carpetas y wanted. */}
+              {arquetipo && lista && contables.length > 0 && (
+                <div className="flex items-center gap-3" title={`${cuenta('aqui')} en la carpeta · ${cuenta('otra')} en otras carpetas · ${cuenta('wanted')} wanted · ${cuenta('falta')} te faltan`}>
+                  <div
+                    className="flex-1 h-2.5 rounded-full bg-main/10 overflow-hidden flex"
+                    role="progressbar"
+                    aria-label={`Cartas de ${arquetipo} en la carpeta`}
+                    aria-valuemin={0}
+                    aria-valuemax={contables.length}
+                    aria-valuenow={cuenta('aqui')}
+                  >
+                    <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${parte('aqui')}%` }} />
+                    <div className="h-full bg-sky-400/80 transition-all duration-500" style={{ width: `${parte('otra')}%` }} />
+                    <div className="h-full bg-red-400/70 transition-all duration-500" style={{ width: `${parte('wanted')}%` }} />
+                  </div>
+                  <span className="text-xs text-main whitespace-nowrap">
+                    <b>{Math.floor(parte('aqui'))} %</b> <span className="text-muted">en la carpeta ({cuenta('aqui')}/{contables.length})</span>
+                  </span>
                 </div>
               )}
             </div>
