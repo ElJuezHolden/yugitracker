@@ -29,16 +29,42 @@ const CABECERA = { 'Api-User-Agent': 'YugiTracker (coleccion personal)' };
 
 let listaPedida: Promise<string[]> | null = null;
 
-/** Todos los arquetipos que conoce YGOPRODeck (unos 670), para elegir. */
+/** Quita la coletilla de desambiguación de Yugipedia: "Kuriboh (archetype)" → "Kuriboh". */
+const sinColetilla = (a: string) => a.replace(/ \((?:archetype|series)\)$/, '').trim();
+
+/** Los arquetipos de la categoría "Archetypes" de Yugipedia (más que los de YGOPRODeck: "Reactor" no está). */
+async function arquetiposDeYugipedia(): Promise<string[]> {
+  const nombres: string[] = [];
+  let sigue: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const url = new URL(YUGIPEDIA);
+    const params: Record<string, string> = { action: 'query', list: 'categorymembers', cmtitle: 'Category:Archetypes', cmlimit: '500', cmnamespace: '0', format: 'json', origin: '*' };
+    if (sigue) params.cmcontinue = sigue;
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const res = await fetch(url, { headers: CABECERA });
+    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    const json = (await res.json()) as { query?: { categorymembers?: { title: string }[] }; continue?: { cmcontinue?: string } };
+    nombres.push(...(json.query?.categorymembers ?? []).map((m) => sinColetilla(m.title)).filter((t) => t && t !== 'Archetype'));
+    sigue = json.continue?.cmcontinue;
+    if (!sigue) break;
+  }
+  return nombres;
+}
+
+/** Todos los arquetipos para elegir: los de YGOPRODeck (unos 670) y los de Yugipedia. */
 export function listaArquetipos(): Promise<string[]> {
   if (!listaPedida) {
-    listaPedida = fetch('https://db.ygoprodeck.com/api/v7/archetypes.php')
+    const deYgo = fetch('https://db.ygoprodeck.com/api/v7/archetypes.php')
       .then((r) => (r.ok ? (r.json() as Promise<{ archetype_name: string }[]>) : Promise.reject(new Error(String(r.status)))))
-      .then((lista) => [...new Set(lista.map((a) => a.archetype_name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)))
-      .catch((e: unknown) => {
-        listaPedida = null;
-        throw e;
-      });
+      .then((lista) => lista.map((a) => a.archetype_name.trim()))
+      .catch(() => [] as string[]);
+    const deYp = arquetiposDeYugipedia().catch(() => [] as string[]);
+    listaPedida = Promise.all([deYgo, deYp]).then(([a, b]) => {
+      const todos = [...new Set([...a, ...b].filter(Boolean))].sort((x, y) => x.localeCompare(y));
+      // Si fallaron las dos, se vuelve a intentar la próxima vez.
+      if (todos.length === 0) listaPedida = null;
+      return todos;
+    });
   }
   return listaPedida;
 }
@@ -69,6 +95,13 @@ async function deYugipedia(propiedad: string, arquetipo: string): Promise<string
   return titulos.map((t) => t.replace(/ \(card\)$/, '')).filter((t) => !/\)$/.test(t));
 }
 
+/**
+ * Nombre para comparar: sin signos ni mayúsculas. YGOPRODeck escribe "Summon
+ * Reactor SK" y Yugipedia "Summon Reactor・SK"; con el nombre tal cual, las tres
+ * Reactor salían como relacionadas en vez de como miembros.
+ */
+const clave = (n: string) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+
 const salidaTcg = (c: ApiCard): string | null => c.misc_info?.find((m) => m.tcg_date)?.tcg_date ?? null;
 
 /*
@@ -97,15 +130,15 @@ export function cartasDeArquetipo(arquetipo: string): Promise<CartaArquetipo[]> 
         deYugipedia('Archetype support', arquetipo).catch(() => [] as string[]),
         deYugipedia('Archseries related', arquetipo).catch(() => [] as string[]),
       ]);
-      const porNombre = new Map(deYgo.map((c) => [c.name.toLowerCase(), c]));
-      const faltan = [...new Set([...miembrosYp, ...apoyoYp, ...relacionadasYp])].filter((n) => !porNombre.has(n.toLowerCase()));
+      const porNombre = new Map(deYgo.map((c) => [clave(c.name), c]));
+      const faltan = [...new Set([...miembrosYp, ...apoyoYp, ...relacionadasYp])].filter((n) => !porNombre.has(clave(n)));
       // De 30 en 30: la dirección no puede ser infinita. Los que no existen en YGOPRODeck no vuelven.
       for (let i = 0; i < faltan.length; i += 30) {
         const lote = faltan.slice(i, i + 30).join('|');
-        for (const c of await consultarCartas(`name=${encodeURIComponent(lote)}&misc=yes`)) porNombre.set(c.name.toLowerCase(), c);
+        for (const c of await consultarCartas(`name=${encodeURIComponent(lote)}&misc=yes`)) porNombre.set(clave(c.name), c);
       }
-      const miembros = new Set(miembrosYp.map((n) => n.toLowerCase()));
-      const apoyo = new Set(apoyoYp.map((n) => n.toLowerCase()));
+      const miembros = new Set(miembrosYp.map(clave));
+      const apoyo = new Set(apoyoYp.map(clave));
       const out: CartaArquetipo[] = [];
       const vistos = new Set<number>();
       for (const [nombre, carta] of porNombre) {
@@ -133,21 +166,63 @@ export function cartasDeArquetipo(arquetipo: string): Promise<CartaArquetipo[]> 
 const MIN_CARTAS = 3;
 const MIN_PARTE = 0.25;
 
-const arquetipoDe = new Map<number, string | null>();
+/** id → arquetipos de la carta (el de YGOPRODeck y, de Yugipedia, de los que es miembro o apoyo). */
+const arquetiposDe = new Map<number, Set<string>>();
+
+/*
+ * De qué arquetipos es cada carta según Yugipedia, por su contraseña (el número
+ * de YGOPRODeck, a 8 cifras), de 50 en 50. Por nombre no servía: YGOPRODeck
+ * escribe "Summon Reactor SK" y Yugipedia "Summon Reactor・SK". YGOPRODeck deja
+ * sin arquetipo a muchas (las Reactor, Dark Flattop…), y una carpeta de Reactor
+ * no se detectaba. Las relacionadas no cuentan aquí: mezclan cosas como
+ * "Signature move" o "Recolored counterpart".
+ */
+async function deYugipediaPorCarta(ids: number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const lote = ids.slice(i, i + 50).map((id) => String(id).padStart(8, '0'));
+    const url = new URL(YUGIPEDIA);
+    const params = { action: 'ask', format: 'json', origin: '*', query: `[[Password::${lote.join('||')}]]|?Password|?Archseries|?Archetype support|limit=500` };
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const res = await fetch(url, { headers: CABECERA });
+    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    type Valor = { fulltext?: string } | string;
+    const json = (await res.json()) as { query?: { results?: Record<string, { printouts?: Record<string, Valor[]> }> } };
+    for (const [titulo, { printouts }] of Object.entries(json.query?.results ?? {})) {
+      // Solo la ficha de la carta, no las de anime ni videojuegos ("… (Tag Force 6)").
+      if (/\)$/.test(titulo.replace(/ \(card\)$/, ''))) continue;
+      const texto = (v: Valor) => (typeof v === 'string' ? v : (v.fulltext ?? ''));
+      const password = Number(texto(printouts?.Password?.[0] ?? ''));
+      if (!Number.isFinite(password)) continue;
+      const valores = [...(printouts?.Archseries ?? []), ...(printouts?.['Archetype support'] ?? [])].map((v) => sinColetilla(texto(v))).filter(Boolean);
+      out.set(password, [...(out.get(password) ?? []), ...valores]);
+    }
+  }
+  return out;
+}
 
 export async function arquetiposSugeridos(apiIds: number[]): Promise<{ arquetipo: string; cartas: number }[]> {
   const distintos = [...new Set(apiIds)];
-  const faltan = distintos.filter((id) => !arquetipoDe.has(id));
+  const faltan = distintos.filter((id) => !arquetiposDe.has(id));
   for (let i = 0; i < faltan.length; i += 50) {
     const lote = faltan.slice(i, i + 50);
     const cartas = await consultarCartas(`id=${lote.join(',')}`);
-    for (const id of lote) arquetipoDe.set(id, null);
-    for (const c of cartas) arquetipoDe.set(c.id, c.archetype ?? null);
+    let deYp = new Map<number, string[]>();
+    try {
+      deYp = await deYugipediaPorCarta(cartas.map((c) => c.id));
+    } catch {
+      // Sin Yugipedia, solo con el arquetipo de YGOPRODeck.
+    }
+    for (const id of lote) arquetiposDe.set(id, new Set());
+    for (const c of cartas) {
+      const suyos = new Set([...(c.archetype ? [c.archetype] : []), ...(deYp.get(c.id) ?? [])]);
+      // Con todos sus números: la copia puede ir con el de otro arte.
+      for (const n of [c.id, ...c.card_images.map((x) => x.id)]) arquetiposDe.set(n, suyos);
+    }
   }
   const cuenta = new Map<string, number>();
   for (const id of distintos) {
-    const a = arquetipoDe.get(id);
-    if (a) cuenta.set(a, (cuenta.get(a) ?? 0) + 1);
+    for (const a of arquetiposDe.get(id) ?? []) cuenta.set(a, (cuenta.get(a) ?? 0) + 1);
   }
   return [...cuenta]
     .filter(([, n]) => n >= MIN_CARTAS && n / distintos.length >= MIN_PARTE)

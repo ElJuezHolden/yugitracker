@@ -92,7 +92,17 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const coincidencias = useMemo(() => {
     const q = normalizeStr(buscando.trim());
     if (!q || !todos) return [];
-    return todos.filter((a) => normalizeStr(a).includes(q) && !seguidos.includes(a)).slice(0, 8);
+    // Las que empiezan por lo escrito, primero ("Reactor" antes que "Ancient Gear Reactor…").
+    return todos
+      .filter((a) => normalizeStr(a).includes(q) && !seguidos.includes(a))
+      .sort((a, b) => Number(!normalizeStr(a).startsWith(q)) - Number(!normalizeStr(b).startsWith(q)))
+      .slice(0, 8);
+  }, [buscando, todos, seguidos]);
+  /** Lo escrito tal cual, si no está en ninguna lista: se busca igual en Yugipedia y YGOPRODeck. */
+  const aMano = useMemo(() => {
+    const t = buscando.trim();
+    if (t.length < 2 || seguidos.some((a) => normalizeStr(a) === normalizeStr(t))) return null;
+    return (todos ?? []).some((a) => normalizeStr(a) === normalizeStr(t)) ? null : t;
   }, [buscando, todos, seguidos]);
 
   const seguir = (a: string) => {
@@ -388,13 +398,23 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     className="w-60 bg-bg-panel border border-border-base text-main rounded-lg pl-7 pr-2 py-1.5 text-sm focus:border-primary outline-none"
                     aria-label="Buscar arquetipo"
                   />
-                  {coincidencias.length > 0 && (
+                  {(coincidencias.length > 0 || aMano) && (
                     <div className="absolute z-10 mt-1 w-full bg-bg-panel border border-border-base rounded-lg shadow-xl p-1">
                       {coincidencias.map((a) => (
                         <button key={a} type="button" onClick={() => seguir(a)} className="w-full text-left px-2 py-1.5 rounded text-sm text-main hover:bg-main/10 flex items-center gap-2">
                           <Plus size={13} className="text-primary" /> {a}
                         </button>
                       ))}
+                      {aMano && (
+                        <button
+                          type="button"
+                          onClick={() => seguir(aMano)}
+                          className="w-full text-left px-2 py-1.5 rounded text-sm text-main/80 hover:bg-main/10 flex items-center gap-2 border-t border-border-base mt-1 pt-2"
+                          title="Seguir este nombre tal cual: se buscan sus cartas en Yugipedia y en YGOPRODeck"
+                        >
+                          <Plus size={13} className="text-primary" /> Seguir «{aMano}» tal cual
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
