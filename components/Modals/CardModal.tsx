@@ -762,7 +762,13 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
                                 )}
                             </div>
                             <button
-                                onClick={() => setFormData(prev => ({ ...prev, isWanted: !prev.isWanted }))}
+                                onClick={() => setFormData(prev =>
+                                    // Al dejar de ser buscada, 1.ª edición: las buscadas se guardan sin
+                                    // edición y salía "Unlimited", que casi nunca es la buena.
+                                    prev.isWanted && !prev.is1st && !prev.isLimited
+                                        ? { ...prev, isWanted: false, is1st: true }
+                                        : { ...prev, isWanted: !prev.isWanted }
+                                )}
                                 className={`px-4 py-2 rounded-lg whitespace-nowrap text-sm font-bold border transition-all flex items-center justify-center gap-1.5 ${
                                     formData.isWanted
                                         ? 'bg-red-500/20 border-red-500 text-red-500 shadow-lg shadow-red-900/20' 
