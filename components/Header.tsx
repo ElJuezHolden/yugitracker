@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { NAME_MODES, setNameMode, useNameMode } from './useCardName';
 import { ID_ALL, CARD_BACK_IMG } from '../utils';
 import { useBackup } from '../context/BackupContext';
-import { Search, ChevronLeft, Shield, ShieldCheck, Grid, List, Hash, ArrowUp, ArrowDown, Palette, Trash, Filter, BookOpen, Sparkles, Stamp, Award, Target, Monitor, TrendingUp, Languages, Printer, Gem, ListChecks, ClipboardList, BarChart3, LayoutGrid, Layers, CalendarClock } from 'lucide-react';
+import { Search, ChevronLeft, Shield, ShieldCheck, Grid, List, Hash, ArrowUp, ArrowDown, Palette, Trash, Filter, BookOpen, Sparkles, Stamp, Award, Target, Monitor, TrendingUp, Languages, Printer, Gem, ListChecks, ClipboardList, BarChart3, Wrench, Layers, CalendarClock } from 'lucide-react';
 import { TagsPanel } from './TagsPanel';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { FolderSort, CardSort } from '../types';
@@ -407,7 +407,7 @@ export const Header: React.FC<Props> = ({
                 aria-expanded={menuHerramientas !== null}
                 data-menu-herramientas
             >
-                <LayoutGrid size={16} />
+                <Wrench size={16} />
                 {arquetiposNuevos > 0 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-primary ring-2 ring-bg-surface" />}
             </button>
 
