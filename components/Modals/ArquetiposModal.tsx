@@ -551,7 +551,19 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   Esta carpeta no sigue ningún arquetipo. {propuestas.length ? 'Acepta la sugerencia o busca' : 'Busca'} uno arriba.
                 </div>
               ) : errorCarga ? (
-                <div className="text-center text-muted text-sm py-10">No se pudieron cargar las cartas de {arquetipo}. Inténtalo más tarde.</div>
+                <div className="text-center text-muted text-sm py-10 space-y-3">
+                  <p>
+                    No se pudo consultar la lista completa de {activos.filter((x) => cargadas[x] === 'error').join(', ')} (Yugipedia no ha contestado).
+                    Mejor no enseñar una lista a medias.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCargadas((prev) => Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== 'error')))}
+                    className="px-3 py-1.5 rounded-lg bg-primary text-black font-bold text-xs"
+                  >
+                    Reintentar
+                  </button>
+                </div>
               ) : !lista ? (
                 <div className="flex items-center justify-center gap-2 text-muted text-sm py-10">
                   <Loader2 size={16} className="animate-spin" /> Buscando las cartas de {arquetipo}…

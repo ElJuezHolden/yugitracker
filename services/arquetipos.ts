@@ -27,6 +27,32 @@ export interface CartaArquetipo {
 const YUGIPEDIA = 'https://yugipedia.com/api.php';
 const CABECERA = { 'Api-User-Agent': 'YugiTracker (coleccion personal)' };
 
+/*
+ * Peticiones a Yugipedia de una en una, con reintentos. Con varias a la vez (la
+ * lista de arquetipos, la detección y cuatro por arquetipo) Yugipedia cortaba
+ * algunas, y la lista de Galaxy se quedaba con las 13 de YGOPRODeck en vez de
+ * 80: las demás salían como "fuera del arquetipo". Si después de reintentar
+ * sigue fallando, se lanza el error: mejor avisar que enseñar una lista corta.
+ */
+let cola: Promise<unknown> = Promise.resolve();
+const PAUSA_MS = 250;
+function pedirYugipedia(url: URL): Promise<Response> {
+  const turno = cola.then(async () => {
+    for (let intento = 0; ; intento++) {
+      try {
+        const res = await fetch(url, { headers: CABECERA });
+        if (res.ok) return res;
+        if (intento >= 3) throw new Error(`Yugipedia respondió ${res.status}`);
+      } catch (e) {
+        if (intento >= 3) throw e;
+      }
+      await new Promise((r) => setTimeout(r, 800 * 2 ** intento));
+    }
+  });
+  cola = turno.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, PAUSA_MS)));
+  return turno;
+}
+
 let listaPedida: Promise<string[]> | null = null;
 
 /** Quita la coletilla de desambiguación de Yugipedia: "Kuriboh (archetype)" → "Kuriboh". */
@@ -41,8 +67,7 @@ async function arquetiposDeYugipedia(): Promise<string[]> {
     const params: Record<string, string> = { action: 'query', list: 'categorymembers', cmtitle: 'Category:Archetypes', cmlimit: '500', cmnamespace: '0', format: 'json', origin: '*' };
     if (sigue) params.cmcontinue = sigue;
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: CABECERA });
-    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    const res = await pedirYugipedia(url);
     const json = (await res.json()) as { query?: { categorymembers?: { title: string }[] }; continue?: { cmcontinue?: string } };
     nombres.push(...(json.query?.categorymembers ?? []).map((m) => sinColetilla(m.title)).filter((t) => t && t !== 'Archetype'));
     sigue = json.continue?.cmcontinue;
@@ -86,8 +111,7 @@ async function deYugipedia(propiedad: string, arquetipo: string): Promise<string
     const url = new URL(YUGIPEDIA);
     const params = { action: 'ask', format: 'json', origin: '*', query: `[[${propiedad}::${valores}]]|limit=500|offset=${offset}` };
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: CABECERA });
-    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    const res = await pedirYugipedia(url);
     const json = (await res.json()) as { query?: { results?: Record<string, unknown> }; 'query-continue-offset'?: number };
     titulos.push(...Object.keys(json.query?.results ?? {}));
     offset = json['query-continue-offset'] ?? null;
@@ -126,9 +150,10 @@ export function cartasDeArquetipo(arquetipo: string): Promise<CartaArquetipo[]> 
     p = (async () => {
       const [deYgo, miembrosYp, apoyoYp, relacionadasYp] = await Promise.all([
         consultarCartas(`archetype=${encodeURIComponent(arquetipo)}&misc=yes`),
-        deYugipedia('Archseries', arquetipo).catch(() => [] as string[]),
-        deYugipedia('Archetype support', arquetipo).catch(() => [] as string[]),
-        deYugipedia('Archseries related', arquetipo).catch(() => [] as string[]),
+        // Sin .catch: si Yugipedia no contesta, error (ver pedirYugipedia), no una lista a medias.
+        deYugipedia('Archseries', arquetipo),
+        deYugipedia('Archetype support', arquetipo),
+        deYugipedia('Archseries related', arquetipo),
       ]);
       const porNombre = new Map(deYgo.map((c) => [clave(c.name), c]));
       const faltan = [...new Set([...miembrosYp, ...apoyoYp, ...relacionadasYp])].filter((n) => !porNombre.has(clave(n)));
@@ -184,8 +209,7 @@ async function deYugipediaPorCarta(ids: number[]): Promise<Map<number, string[]>
     const url = new URL(YUGIPEDIA);
     const params = { action: 'ask', format: 'json', origin: '*', query: `[[Password::${lote.join('||')}]]|?Password|?Archseries|?Archetype support|limit=500` };
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: CABECERA });
-    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    const res = await pedirYugipedia(url);
     type Valor = { fulltext?: string } | string;
     const json = (await res.json()) as { query?: { results?: Record<string, { printouts?: Record<string, Valor[]> }> } };
     for (const [titulo, { printouts }] of Object.entries(json.query?.results ?? {})) {
@@ -203,26 +227,31 @@ async function deYugipediaPorCarta(ids: number[]): Promise<Map<number, string[]>
 
 export async function arquetiposSugeridos(apiIds: number[]): Promise<{ arquetipo: string; cartas: number }[]> {
   const distintos = [...new Set(apiIds)];
+  const temporales = new Map<number, Set<string>>();
   const faltan = distintos.filter((id) => !arquetiposDe.has(id));
   for (let i = 0; i < faltan.length; i += 50) {
     const lote = faltan.slice(i, i + 50);
     const cartas = await consultarCartas(`id=${lote.join(',')}`);
     let deYp = new Map<number, string[]>();
+    let sinYugipedia = false;
     try {
       deYp = await deYugipediaPorCarta(cartas.map((c) => c.id));
     } catch {
-      // Sin Yugipedia, solo con el arquetipo de YGOPRODeck.
+      // Sin Yugipedia, solo con el arquetipo de YGOPRODeck, y sin guardarlo: se vuelve a mirar la próxima vez.
+      sinYugipedia = true;
     }
-    for (const id of lote) arquetiposDe.set(id, new Set());
+    const destino = sinYugipedia ? new Map<number, Set<string>>() : arquetiposDe;
+    for (const id of lote) destino.set(id, new Set());
     for (const c of cartas) {
       const suyos = new Set([...(c.archetype ? [c.archetype] : []), ...(deYp.get(c.id) ?? [])]);
       // Con todos sus números: la copia puede ir con el de otro arte.
-      for (const n of [c.id, ...c.card_images.map((x) => x.id)]) arquetiposDe.set(n, suyos);
+      for (const n of [c.id, ...c.card_images.map((x) => x.id)]) destino.set(n, suyos);
     }
+    if (sinYugipedia) for (const [id, suyos] of destino) temporales.set(id, suyos);
   }
   const cuenta = new Map<string, number>();
   for (const id of distintos) {
-    for (const a of arquetiposDe.get(id) ?? []) cuenta.set(a, (cuenta.get(a) ?? 0) + 1);
+    for (const a of arquetiposDe.get(id) ?? temporales.get(id) ?? []) cuenta.set(a, (cuenta.get(a) ?? 0) + 1);
   }
   return [...cuenta]
     .filter(([, n]) => n >= MIN_CARTAS && n / distintos.length >= MIN_PARTE)
