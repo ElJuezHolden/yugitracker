@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card } from '../../types';
 import { ID_ALL, normalizeStr } from '../../utils';
@@ -113,11 +113,11 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetiposDescartados: [...(carpeta.arquetiposDescartados ?? []), a] } });
   };
 
-  // --- Cartas de los arquetipos que se ven (cada uno se pide una vez) ---
+  // --- Cartas de los arquetipos de la carpeta (cada uno se pide una vez; todos, para saber qué cartas suyas no son) ---
   const [cargadas, setCargadas] = useState<Record<string, CartaArquetipo[] | 'error'>>({});
   useEffect(() => {
     let vivo = true;
-    for (const a of activos) {
+    for (const a of seguidos) {
       if (cargadas[a] !== undefined) continue;
       cartasDeArquetipo(a)
         .then((l) => vivo && setCargadas((prev) => ({ ...prev, [a]: l })))
@@ -126,7 +126,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     return () => {
       vivo = false;
     };
-  }, [activos, cargadas]);
+  }, [seguidos, cargadas]);
   const errorCarga = activos.some((a) => cargadas[a] === 'error');
   /** Todas las cartas de los arquetipos que se ven, sin repetir, con de qué arquetipos es cada una. */
   const lista = useMemo(() => {
@@ -223,6 +223,36 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
   const nuevas = filas.filter((f) => f.nueva && (conOcg || f.salidaTcg != null));
 
+  /*
+   * Cartas de la carpeta que no son de ninguno de sus arquetipos (ni miembro,
+   * ni apoyo, ni relacionada; sin mirar los filtros), para decidir si se quedan.
+   * Se reconocen por cualquiera de sus números o por el nombre, como arriba.
+   */
+  const fuera = useMemo(() => {
+    if (!carpeta || seguidos.length === 0 || !seguidos.every((a) => Array.isArray(cargadas[a]))) return null;
+    const numeros = new Set<number>();
+    const nombres = new Set<string>();
+    for (const a of seguidos) {
+      for (const x of cargadas[a] as CartaArquetipo[]) {
+        numeros.add(x.carta.id);
+        for (const i of x.carta.card_images) numeros.add(i.id);
+        nombres.add(normalizeStr(x.carta.name));
+      }
+    }
+    const porCarta = new Map<string, Card[]>();
+    for (const c of state.db.cards) {
+      if (c.folderId !== carpeta.id || c.personalizado) continue;
+      if (numeros.has(c.apiId) || nombres.has(normalizeStr(c.name))) continue;
+      const clave = normalizeStr(c.name);
+      porCarta.set(clave, [...(porCarta.get(clave) ?? []), c]);
+    }
+    return [...porCarta.values()]
+      .map((copias) => ({ copia: copias.find((c) => !c.isWanted) ?? copias[0]!, copias }))
+      .sort((a, b) => a.copia.name.localeCompare(b.copia.name));
+  }, [carpeta, seguidos, cargadas, state.db.cards]);
+  const [verFuera, setVerFuera] = useState(false);
+  const mostrandoFuera = verFuera && !!fuera && fuera.length > 0;
+
   const marcarVistas = () => {
     if (!carpeta || !lista) return;
     const vistos = { ...(carpeta.arquetiposVistos ?? {}) };
@@ -278,6 +308,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   onChange={(e) => {
                     setCarpetaId(e.target.value);
                     setElegidos(null);
+                    setVerFuera(false);
                   }}
                   className="bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
                   aria-label="Carpeta"
@@ -375,7 +406,19 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <input type="checkbox" className="accent-primary" checked={conOcg} onChange={(e) => setConOcg(e.target.checked)} />
                     Con las de solo Japón
                   </label>
-                  {nuevas.length > 0 && (
+                  {fuera && fuera.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setVerFuera((v) => !v)}
+                      aria-pressed={mostrandoFuera}
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${mostrandoFuera ? 'border-amber-400 bg-amber-500/15 text-amber-200' : 'border-amber-500/40 text-amber-300 hover:bg-amber-500/10'}`}
+                      title="Cartas de esta carpeta que no son de ninguno de sus arquetipos: para que decidas si se quedan"
+                    >
+                      <AlertTriangle size={12} />
+                      {mostrandoFuera ? 'Volver a las del arquetipo' : `${fuera.length} ${fuera.length === 1 ? 'carta de la carpeta no es' : 'cartas de la carpeta no son'} de ${seguidos.length === 1 ? 'este arquetipo' : 'estos arquetipos'}`}
+                    </button>
+                  )}
+                  {nuevas.length > 0 && !mostrandoFuera && (
                     <button type="button" onClick={marcarVistas} className="ml-auto flex items-center gap-1 text-primary hover:underline">
                       <Check size={13} /> {nuevas.length === 1 ? 'Marcar la nueva como vista' : `Marcar las ${nuevas.length} nuevas como vistas`}
                     </button>
@@ -385,7 +428,32 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
-              {!arquetipo ? (
+              {mostrandoFuera ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted">
+                    Estas cartas están en «{carpeta?.name}» pero no son de {seguidos.join(', ')} (ni de apoyo ni relacionadas). Ábrelas para moverlas a otra carpeta o dejarlas donde están.
+                  </p>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3">
+                    {fuera!.map(({ copia, copias }) => (
+                      <button
+                        key={copia.uid}
+                        type="button"
+                        onClick={() => onOpenCard(copia)}
+                        title="Abrir tu copia"
+                        className="relative text-left rounded-lg border border-amber-500/30 bg-bg-panel p-1.5 flex flex-col gap-1 hover:border-amber-400 transition-colors"
+                      >
+                        <img src={copia.img} alt="" loading="lazy" className={`w-full aspect-[421/614] object-cover rounded ${copia.isWanted ? 'opacity-60 grayscale-[0.6]' : ''}`} />
+                        <span className="text-xs font-semibold text-main leading-tight line-clamp-2">{displayName(copia, nombresEs, modoNombres)}</span>
+                        <span className="flex flex-wrap gap-1">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted font-mono truncate max-w-full">{copia.setCode}</span>
+                          {copias.length > 1 && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">{copias.length} copias</span>}
+                          {copias.every((c) => c.isWanted) && <span className="text-[10px] px-1.5 py-0.5 rounded border border-red-500/30 text-red-300">WANTED</span>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : !arquetipo ? (
                 <div className="text-center text-muted text-sm py-10">
                   Esta carpeta no sigue ningún arquetipo. {propuestas.length ? 'Acepta la sugerencia o busca' : 'Busca'} uno arriba.
                 </div>
@@ -443,7 +511,8 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   <span className="text-red-300">{cuenta('wanted')} wanted</span>
                   <span>{cuenta('falta')} te faltan</span>
                   {nuevas.length > 0 && <span className="text-primary">{nuevas.length} {nuevas.length === 1 ? 'nueva' : 'nuevas'}</span>}
-                  <span className="ml-auto">Pulsa una que falte para añadirla a la carpeta</span>
+                  {fuera && fuera.length > 0 && <span className="text-amber-300">{fuera.length} de la carpeta fuera del arquetipo</span>}
+                  <span className="ml-auto">{mostrandoFuera ? 'Pulsa una para abrirla y moverla de carpeta si no encaja' : 'Pulsa una que falte para añadirla a la carpeta'}</span>
                 </>
               ) : (
                 <span>Fuentes: YGOPRODeck y Yugipedia.</span>
