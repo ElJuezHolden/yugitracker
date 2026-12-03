@@ -1863,6 +1863,29 @@ try {
 }
 
 /*
+ * Números de los artes alternativos → número con el que van los precios. En la
+ * lista completa de YGOPRODeck, Number 39: Utopia es 84013237, pero al buscarla
+ * por nombre la API la devuelve como 84013238 (su otro arte), y las copias
+ * guardadas con ese número no encontraban sus precios: la ficha enseñaba los de
+ * TCGplayer y la ventana de arquetipos decía que faltaba. La web lo usa para
+ * buscar precios e historial con el número bueno (services/prices.ts).
+ */
+let numAlias = 0;
+try {
+  const alias = {};
+  for (const c of cartas) {
+    for (const img of c.card_images ?? []) {
+      if (img.id === c.id || alias[img.id] != null) continue;
+      alias[img.id] = c.id;
+      numAlias++;
+    }
+  }
+  await writeFile(join(CARPETA, 'alias.json'), JSON.stringify({ v: 1, actualizado: hoy, alias }));
+} catch (e) {
+  console.warn(`No se pudo escribir la lista de números de artes alternativos: ${e.message}`);
+}
+
+/*
  * Nombres en español también con los números de los artes alternativos.
  * Yugipedia los da por el número impreso en la carta, pero YGOPRODeck a veces
  * usa como principal el de otro arte (Barrel Dragon: 81480461 en vez de

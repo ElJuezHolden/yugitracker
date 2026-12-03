@@ -396,6 +396,26 @@ export function forgetMarketData() {
 
 const trozosDe = (ids: number[]) => [...new Set(ids.map((id) => id % TROZOS))];
 
+/*
+ * Números de artes alternativos. YGOPRODeck devuelve a veces una carta con el
+ * número de otro de sus artes (Number 39: Utopia: 84013238 al buscarla por
+ * nombre; los precios van con 84013237), y las copias guardadas así no tenían
+ * precio de Cardmarket. El proceso diario publica la equivalencia (alias.json).
+ */
+interface ArchivoAlias {
+  v: number;
+  alias: Record<string, number>;
+}
+async function numerosBuenos(ids: number[]): Promise<Map<number, number>> {
+  const archivo = await pedir<ArchivoAlias>('alias.json', 1);
+  const buenos = new Map<number, number>();
+  for (const id of ids) {
+    const bueno = archivo?.alias[id];
+    if (bueno != null && bueno !== id) buenos.set(id, bueno);
+  }
+  return buenos;
+}
+
 export interface MarketPrices {
   /** id → clave de impresión → cifras de Cardmarket */
   porCarta: Map<number, Record<string, PriceStats>>;
@@ -411,7 +431,8 @@ export interface MarketPrices {
 
 /** Precio de hoy en Cardmarket de cada versión de estas cartas. */
 export async function loadMarketPrices(ids: number[]): Promise<MarketPrices> {
-  const trozos = await Promise.all(trozosDe(ids).map((n) => pedir<TrozoActual>(`actual-${n}.json`, FORMATO_ACTUAL)));
+  const buenos = await numerosBuenos(ids);
+  const trozos = await Promise.all(trozosDe([...ids, ...buenos.values()]).map((n) => pedir<TrozoActual>(`actual-${n}.json`, FORMATO_ACTUAL)));
   const porCarta = new Map<number, Record<string, PriceStats>>();
   const productos = new Map<number, Record<string, number>>();
   const versiones = new Map<number, Record<string, number>>();
@@ -447,6 +468,12 @@ export async function loadMarketPrices(ids: number[]): Promise<MarketPrices> {
       );
     }
   }
+  // Las copias con el número de otro arte, con los datos del número bueno.
+  for (const [id, bueno] of buenos) {
+    for (const mapa of [porCarta, productos, versiones, sobrantes] as Map<number, unknown>[]) {
+      if (!mapa.has(id) && mapa.has(bueno)) mapa.set(id, mapa.get(bueno));
+    }
+  }
   return { porCarta, productos, versiones, sobrantes, fecha };
 }
 
@@ -471,12 +498,19 @@ function expandir(historial: Record<string, [number, number][]>, hasta: number):
 
 /** Historial de precios de Cardmarket de varias cartas, un punto por día. */
 export async function loadHistories(ids: number[]): Promise<Map<number, PricePoint[]>> {
-  const trozos = await Promise.all(trozosDe(ids).map(async (n) => [n, await pedir<TrozoHistorial>(`${n}.json`, FORMATO_HISTORIAL)] as const));
+  const buenos = await numerosBuenos(ids);
+  const trozos = await Promise.all(
+    trozosDe([...ids, ...buenos.values()]).map(async (n) => [n, await pedir<TrozoHistorial>(`${n}.json`, FORMATO_HISTORIAL)] as const),
+  );
   const porTrozo = new Map(trozos);
   const out = new Map<number, PricePoint[]>();
   for (const id of ids) {
-    const trozo = porTrozo.get(id % TROZOS);
-    const historial = trozo?.cartas[id];
+    // Con el número del arte de la copia; si no tiene, con el bueno (ver numerosBuenos).
+    const deId = porTrozo.get(id % TROZOS)?.cartas[id];
+    const bueno = buenos.get(id);
+    const numero = deId || bueno == null ? id : bueno;
+    const trozo = porTrozo.get(numero % TROZOS);
+    const historial = trozo?.cartas[numero];
     if (!trozo || !historial) continue;
     const dias = expandir(historial, trozo.actualizado);
     out.set(id, [...dias.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, p]) => ({ d, p })));

@@ -130,17 +130,34 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const [conOcg, setConOcg] = useState(false);
 
   const nombreCarpeta = useMemo(() => new Map(state.db.folders.map((f) => [f.id, f.name])), [state.db.folders]);
+  /*
+   * Tus copias, por número y por nombre en inglés. Por número no basta: una carta
+   * con varios artes tiene un número por arte, y YGOPRODeck no siempre da el
+   * mismo (Number 39: Utopia, 84013237 o 84013238). Se mira cualquiera de sus
+   * números y, si no, el nombre.
+   */
   const copiasDe = useMemo(() => {
-    const m = new Map<number, Card[]>();
-    for (const c of state.db.cards) m.set(c.apiId, [...(m.get(c.apiId) ?? []), c]);
-    return m;
+    const porNumero = new Map<number, Card[]>();
+    const porNombre = new Map<string, Card[]>();
+    for (const c of state.db.cards) {
+      if (c.personalizado) continue;
+      porNumero.set(c.apiId, [...(porNumero.get(c.apiId) ?? []), c]);
+      const n = normalizeStr(c.name);
+      porNombre.set(n, [...(porNombre.get(n) ?? []), c]);
+    }
+    return (carta: ApiCard): Card[] => {
+      const numeros = new Set([carta.id, ...carta.card_images.map((i) => i.id)]);
+      const copias = new Set<Card>(porNombre.get(normalizeStr(carta.name)) ?? []);
+      for (const n of numeros) for (const c of porNumero.get(n) ?? []) copias.add(c);
+      return [...copias];
+    };
   }, [state.db.cards]);
 
   const filas = useMemo(() => {
     if (!lista) return [];
     const dia = hoy();
     return lista.map((x) => {
-      const copias = copiasDe.get(x.carta.id) ?? [];
+      const copias = copiasDe(x.carta);
       const tenidas = copias.filter((c) => !c.isWanted);
       const aqui = tenidas.find((c) => c.folderId === carpetaId);
       const otra = tenidas.find((c) => c.folderId !== carpetaId);

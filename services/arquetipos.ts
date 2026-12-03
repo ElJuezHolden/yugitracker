@@ -42,17 +42,24 @@ export function listaArquetipos(): Promise<string[]> {
   return listaPedida;
 }
 
-/** Títulos de Yugipedia con una propiedad = arquetipo. Sin las de anime, manga, videojuegos… ("Nombre (anime)"). */
+/**
+ * Títulos de Yugipedia con una propiedad = arquetipo. Sin las de anime, manga,
+ * videojuegos… ("Nombre (anime)"). De 500 en 500: los "Number" pasan de 500
+ * páginas contando las del anime, y con una sola consulta se cortaban.
+ */
 async function deYugipedia(propiedad: string, arquetipo: string): Promise<string[]> {
-  const url = new URL(YUGIPEDIA);
-  const params = { action: 'ask', format: 'json', origin: '*', query: `[[${propiedad}::${arquetipo}]]|limit=500` };
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const res = await fetch(url, { headers: CABECERA });
-  if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
-  const json = (await res.json()) as { query?: { results?: Record<string, unknown> } };
-  return Object.keys(json.query?.results ?? {})
-    .map((t) => t.replace(/ \(card\)$/, ''))
-    .filter((t) => !/\)$/.test(t));
+  const titulos: string[] = [];
+  for (let offset: number | null = 0; offset != null && offset < 5000; ) {
+    const url = new URL(YUGIPEDIA);
+    const params = { action: 'ask', format: 'json', origin: '*', query: `[[${propiedad}::${arquetipo}]]|limit=500|offset=${offset}` };
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const res = await fetch(url, { headers: CABECERA });
+    if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
+    const json = (await res.json()) as { query?: { results?: Record<string, unknown> }; 'query-continue-offset'?: number };
+    titulos.push(...Object.keys(json.query?.results ?? {}));
+    offset = json['query-continue-offset'] ?? null;
+  }
+  return titulos.map((t) => t.replace(/ \(card\)$/, '')).filter((t) => !/\)$/.test(t));
 }
 
 const salidaTcg = (c: ApiCard): string | null => c.misc_info?.find((m) => m.tcg_date)?.tcg_date ?? null;
