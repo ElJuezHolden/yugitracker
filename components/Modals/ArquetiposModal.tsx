@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertTriangle, Check, Eye, EyeOff, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -47,6 +47,10 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     return (carpetas.find((f) => f.arquetipos?.length) ?? carpetas[0])?.id ?? '';
   });
   const carpeta = carpetas.find((f) => f.id === carpetaId);
+  /** Las que siguen algún arquetipo, primero; luego las demás (en su orden de siempre). */
+  const conArquetipos = useMemo(() => carpetas.filter((f) => f.arquetipos?.length), [carpetas]);
+  const carpetasOrdenadas = useMemo(() => [...conArquetipos, ...carpetas.filter((f) => !f.arquetipos?.length)], [carpetas, conArquetipos]);
+  const listaRef = useRef<HTMLDivElement>(null);
   const seguidos = useMemo(() => carpeta?.arquetipos ?? [], [carpeta]);
 
   /*
@@ -289,6 +293,17 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
       .sort((a, b) => a.copia.name.localeCompare(b.copia.name));
   }, [carpeta, seguidos, cargadas, state.db.cards]);
   const [verFuera, setVerFuera] = useState(false);
+
+  /** Pasa a otra carpeta: con sus filtros de vista limpios y la lista arriba. */
+  const cambiarCarpeta = (id: string) => {
+    if (id === carpetaId) return;
+    setCarpetaId(id);
+    setElegidos(null);
+    setVerFuera(false);
+    setSoloNuevas(false);
+    setVerOcultas(false);
+    listaRef.current?.scrollTo({ top: 0 });
+  };
   const mostrandoFuera = verFuera && !!fuera && fuera.length > 0;
 
   const marcarVistas = () => {
@@ -320,7 +335,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         aria-modal="true"
         aria-labelledby="titulo-arquetipos"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl bg-bg-surface border border-border-base rounded-2xl shadow-2xl flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[92vh]"
+        className="w-full max-w-6xl bg-bg-surface border border-border-base rounded-2xl shadow-2xl flex flex-col h-[calc(100dvh-1rem)] sm:h-[92vh]"
       >
         <div className="p-4 border-b border-border-base flex items-start justify-between gap-3 shrink-0 bg-bg-panel rounded-t-2xl">
           <div>
@@ -337,19 +352,46 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         {carpetas.length === 0 ? (
           <div className="p-10 text-center text-muted text-sm">Crea una carpeta para seguir un arquetipo.</div>
         ) : (
-          <>
+          <div className="flex-1 min-h-0 flex">
+            {/*
+              Carpetas a la izquierda, siempre a la vista: un clic (o ↑/↓) para
+              pasar de una a otra. Con el desplegable había que abrirlo cada vez.
+            */}
+            <nav className="hidden md:flex w-60 shrink-0 flex-col border-r border-border-base overflow-y-auto custom-scrollbar p-2 gap-0.5" aria-label="Carpetas">
+              {carpetasOrdenadas.map((f, i) => (
+                <Fragment key={f.id}>
+                  {i === conArquetipos.length && conArquetipos.length > 0 && (
+                    <div className="px-2 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted">Sin arquetipo</div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => cambiarCarpeta(f.id)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                      e.preventDefault();
+                      const otra = carpetasOrdenadas[i + (e.key === 'ArrowDown' ? 1 : -1)];
+                      if (!otra) return;
+                      cambiarCarpeta(otra.id);
+                      (e.currentTarget.parentElement?.querySelector(`[data-carpeta="${otra.id}"]`) as HTMLElement | null)?.focus();
+                    }}
+                    data-carpeta={f.id}
+                    aria-current={f.id === carpetaId ? 'true' : undefined}
+                    className={`w-full text-left rounded-lg px-2.5 py-1.5 transition-colors ${f.id === carpetaId ? 'bg-primary/15 text-main ring-1 ring-primary/50' : 'text-main/80 hover:bg-main/5 hover:text-main'}`}
+                  >
+                    <span className="block text-sm font-semibold truncate">{f.name}</span>
+                    {f.arquetipos?.length ? <span className="block text-[11px] text-primary/80 truncate">{f.arquetipos.join(', ')}</span> : null}
+                  </button>
+                </Fragment>
+              ))}
+            </nav>
+
+            <div className="flex-1 min-w-0 flex flex-col">
             <div className="p-3 border-b border-border-base space-y-2.5 shrink-0">
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={carpetaId}
-                  onChange={(e) => {
-                    setCarpetaId(e.target.value);
-                    setElegidos(null);
-                    setVerFuera(false);
-                    setSoloNuevas(false);
-                    setVerOcultas(false);
-                  }}
-                  className="bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
+                  onChange={(e) => cambiarCarpeta(e.target.value)}
+                  className="md:hidden bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
                   aria-label="Carpeta"
                 >
                   {carpetas.map((f) => (
@@ -388,6 +430,22 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     </button>
                   </span>
                 ))}
+                {propuestas.map((s) => (
+                  <span
+                    key={s.arquetipo}
+                    className="flex items-center gap-1 rounded-full border border-dashed border-primary/60 bg-primary/5 text-sm pl-2.5 pr-1 py-0.5 text-main/90"
+                    title={`Parece que «${carpeta?.name}» es de ${s.arquetipo} (${s.cartas} cartas suyas)`}
+                  >
+                    <Sparkles size={12} className="text-primary" />
+                    ¿{s.arquetipo}? <span className="text-muted text-xs">({s.cartas})</span>
+                    <button type="button" onClick={() => seguir(s.arquetipo)} className="ml-1 px-2 py-0.5 rounded-full bg-primary text-black font-bold text-[11px]">
+                      Seguir
+                    </button>
+                    <button type="button" onClick={() => descartar(s.arquetipo)} className="p-0.5 rounded-full hover:bg-main/10 text-muted hover:text-main" aria-label={`No sugerir ${s.arquetipo}`} title="No sugerirlo más">
+                      <X size={13} />
+                    </button>
+                  </span>
+                ))}
                 <div className="relative">
                   <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
                   <input
@@ -420,23 +478,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                 </div>
               </div>
 
-              {propuestas.map((s) => (
-                <div key={s.arquetipo} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm">
-                  <Sparkles size={15} className="text-primary shrink-0" />
-                  <span className="text-main">
-                    Parece que «{carpeta?.name}» es de <b>{s.arquetipo}</b> ({s.cartas} cartas suyas). ¿La sigo?
-                  </span>
-                  <span className="flex gap-1.5 ml-auto">
-                    <button type="button" onClick={() => seguir(s.arquetipo)} className="px-2.5 py-1 rounded-md bg-primary text-black font-bold text-xs">
-                      Sí, seguir
-                    </button>
-                    <button type="button" onClick={() => descartar(s.arquetipo)} className="px-2.5 py-1 rounded-md bg-bg-panel border border-border-base text-main/80 text-xs">
-                      No
-                    </button>
-                  </span>
-                </div>
-              ))}
-
               {arquetipo && (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -455,6 +496,11 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <input type="checkbox" className="accent-primary" checked={conOcg} onChange={(e) => setConOcg(e.target.checked)} />
                     Con las de solo Japón
                   </label>
+                </div>
+              )}
+              {/* Avisos que llegan al cargar: en su fila, con el hueco reservado para que la lista no salte. */}
+              {arquetipo && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted min-h-[26px]">
                   {numOcultas > 0 && !mostrandoFuera && (
                     <button
                       type="button"
@@ -498,9 +544,9 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                 </div>
               )}
 
-              {/* Cuánto llevas del arquetipo en la carpeta (y las wanted). */}
-              {arquetipo && lista && contables.length > 0 && (
-                <div className="flex items-center gap-3" title={`${cuenta('aqui')} en la carpeta · ${cuenta('wanted')} wanted · ${cuenta('falta')} te faltan`}>
+              {/* Cuánto llevas del arquetipo en la carpeta (y las wanted). Vacía mientras carga, sin mover nada. */}
+              {arquetipo && (
+                <div className="flex items-center gap-3 min-h-[20px]" title={lista ? `${cuenta('aqui')} en la carpeta · ${cuenta('wanted')} wanted · ${cuenta('falta')} te faltan` : undefined}>
                   <div
                     className="flex-1 h-2.5 rounded-full bg-main/10 overflow-hidden flex"
                     role="progressbar"
@@ -512,14 +558,20 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${parte('aqui')}%` }} />
                     <div className="h-full bg-red-400/70 transition-all duration-500" style={{ width: `${parte('wanted')}%` }} />
                   </div>
-                  <span className="text-xs text-main whitespace-nowrap">
-                    <b>{Math.floor(parte('aqui'))} %</b> <span className="text-muted">en la carpeta ({cuenta('aqui')}/{contables.length})</span>
+                  <span className="text-xs text-main whitespace-nowrap w-48 text-right">
+                    {lista ? (
+                      <>
+                        <b>{Math.floor(parte('aqui'))} %</b> <span className="text-muted">en la carpeta ({cuenta('aqui')}/{contables.length})</span>
+                      </>
+                    ) : (
+                      <span className="text-muted">Cargando…</span>
+                    )}
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+            <div ref={listaRef} className="flex-1 overflow-y-auto p-3 custom-scrollbar">
               {mostrandoFuera ? (
                 <div className="space-y-3">
                   <p className="text-xs text-muted">
@@ -615,7 +667,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
               )}
             </div>
 
-            <div className="px-4 py-2.5 border-t border-border-base bg-bg-panel rounded-b-2xl text-xs text-muted shrink-0 flex flex-wrap gap-x-3 gap-y-1">
+            <div className="px-4 py-2.5 border-t border-border-base bg-bg-panel rounded-br-2xl md:rounded-bl-none rounded-bl-2xl text-xs text-muted shrink-0 flex flex-wrap gap-x-3 gap-y-1">
               {arquetipo && lista ? (
                 <>
                   <span>
@@ -633,7 +685,8 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                 <span>Fuentes: YGOPRODeck y Yugipedia.</span>
               )}
             </div>
-          </>
+            </div>
+          </div>
         )}
       </motion.div>
     </div>
