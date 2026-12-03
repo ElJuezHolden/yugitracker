@@ -93,16 +93,18 @@ export const FolderModal: React.FC<Props> = ({ isOpen, onClose, editId, onSave }
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.98, y: 10 }}
         transition={{ duration: 0.2, ease: "easeOut" }}
-        className="w-full max-w-lg bg-bg-surface border border-border-base rounded-2xl shadow-2xl overflow-hidden"
+        // Que quepa en pantallas bajas: cabecera y botones fijos y el medio con su
+        // scroll. Sin altura máxima, Guardar quedaba fuera de la pantalla.
+        className="w-full max-w-lg bg-bg-surface border border-border-base rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]"
       >
-        <div className="p-5 border-b border-border-base">
+        <div className="p-5 border-b border-border-base shrink-0">
           <h3 className="text-xl font-bold text-main">Carpeta</h3>
         </div>
         
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto min-h-0 custom-scrollbar">
           <div className="text-center">
             <label className="block text-sm text-muted mb-2">Vista Previa</label>
-            <div className="w-full aspect-video bg-bg-panel rounded-xl overflow-hidden relative border border-border-base">
+            <div className="w-full aspect-video max-h-[28vh] bg-bg-panel rounded-xl overflow-hidden relative border border-border-base">
               <img 
                 src={formData.img || CARD_BACK_IMG} 
                 className="w-full h-full object-cover transition-all duration-300"
@@ -163,7 +165,7 @@ export const FolderModal: React.FC<Props> = ({ isOpen, onClose, editId, onSave }
           </div>
         </div>
 
-        <div className="p-4 border-t border-border-base bg-bg-panel flex justify-between gap-3">
+        <div className="p-4 border-t border-border-base bg-bg-panel flex justify-between gap-3 shrink-0">
             {editId && editId !== ID_ALL ? (
                  showDeleteConfirm ? (
                     <div className="flex items-center gap-2 animate-fadeIn">
