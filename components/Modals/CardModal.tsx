@@ -27,6 +27,8 @@ interface Props {
   newFolderId?: string | null;
   /** Si se llegó desde el buscador: vuelve a él, con la búsqueda como estaba. */
   onVolver?: () => void;
+  /** Carpeta en la que añadir la carta (desde la ventana de arquetipos); si no, la abierta. */
+  carpetaInicial?: string | null;
 }
 
 /** Variantes de Cardmarket ya creadas (ver variantesCardmarket): el mismo objeto en cada render. */
@@ -51,7 +53,7 @@ const MANUAL_RARITIES = [
     'Premium Gold Rare'
 ];
 
-export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, existingCard, onCreateFolder, newFolderId, onVolver }) => {
+export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, existingCard, onCreateFolder, newFolderId, onVolver, carpetaInicial }) => {
   const { state, dispatch, toast } = useStore();
   const [apiData, setApiData] = useState<ApiCard | null>(null);
   const preciosCardmarket = useCardmarketPrices(apiData?.id);
@@ -213,9 +215,11 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
               data = fullDetails ? { ...fullDetails, name_es: initialApiCard.name_es } : initialApiCard;
           }
 
-          const defaultFolder = (state.ui.activeFolderId && state.ui.activeFolderId !== ID_ALL) 
-            ? state.ui.activeFolderId 
-            : '';
+          const defaultFolder = carpetaInicial
+            ? carpetaInicial
+            : (state.ui.activeFolderId && state.ui.activeFolderId !== ID_ALL)
+              ? state.ui.activeFolderId
+              : '';
 
           setFormData({
             paid: '',
@@ -250,7 +254,7 @@ export const CardModal: React.FC<Props> = ({ isOpen, onClose, initialApiCard, ex
       toast('No se pudieron cargar los datos de la carta.', 'err');
       setLoading(false);
     });
-  }, [isOpen, initialApiCard, existingCard, toast]);
+  }, [isOpen, initialApiCard, existingCard, toast, carpetaInicial]);
 
   // Listen for new folders created from the FolderModal
   useEffect(() => {

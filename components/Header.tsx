@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { NAME_MODES, setNameMode, useNameMode } from './useCardName';
 import { ID_ALL, CARD_BACK_IMG } from '../utils';
 import { useBackup } from '../context/BackupContext';
-import { Search, ChevronLeft, Shield, ShieldCheck, Grid, List, Hash, ArrowUp, ArrowDown, Palette, Trash, Filter, BookOpen, Sparkles, Stamp, Award, Target, Monitor, TrendingUp, Languages, Printer, Gem, ListChecks, ClipboardList, BarChart3, LayoutGrid } from 'lucide-react';
+import { Search, ChevronLeft, Shield, ShieldCheck, Grid, List, Hash, ArrowUp, ArrowDown, Palette, Trash, Filter, BookOpen, Sparkles, Stamp, Award, Target, Monitor, TrendingUp, Languages, Printer, Gem, ListChecks, ClipboardList, BarChart3, LayoutGrid, Layers, CalendarClock } from 'lucide-react';
 import { TagsPanel } from './TagsPanel';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { FolderSort, CardSort } from '../types';
@@ -20,6 +20,12 @@ interface Props {
   onOpenEstadisticas: () => void;
   /** Las wanted en el formato de importación de Cardmarket. */
   onOpenWantedCardmarket: () => void;
+  /** Arquetipos de las carpetas: qué cartas faltan de cada uno. */
+  onOpenArquetipos: () => void;
+  /** Ediciones recientes y próximas, y cómo han llegado sus precios. */
+  onOpenNovedades: () => void;
+  /** Cartas nuevas en los arquetipos que siguen las carpetas (se avisa con un punto). */
+  arquetiposNuevos: number;
   onOpenThemeModal: () => void;
   isSelectionMode: boolean;
   onToggleSelectionMode: () => void;
@@ -38,6 +44,9 @@ export const Header: React.FC<Props> = ({
     onOpenPimpear,
     onOpenEstadisticas,
     onOpenWantedCardmarket,
+    onOpenArquetipos,
+    arquetiposNuevos,
+    onOpenNovedades,
     onOpenThemeModal, 
     isSelectionMode, 
     onToggleSelectionMode,
@@ -140,6 +149,12 @@ export const Header: React.FC<Props> = ({
     { icono: Printer, texto: 'Hojas de buscadas para imprimir', abrir: onOpenHojasBuscadas },
     { icono: Gem, texto: 'Cartas para pimpear', abrir: onOpenPimpear },
     { icono: ClipboardList, texto: 'Wanted para Cardmarket', abrir: onOpenWantedCardmarket },
+    {
+      icono: Layers,
+      texto: arquetiposNuevos > 0 ? `Arquetipos de tus carpetas (${arquetiposNuevos} ${arquetiposNuevos === 1 ? 'nueva' : 'nuevas'})` : 'Arquetipos de tus carpetas',
+      abrir: onOpenArquetipos,
+    },
+    { icono: CalendarClock, texto: 'Novedades (ediciones recientes)', abrir: onOpenNovedades },
     { icono: BarChart3, texto: 'Estadísticas', abrir: onOpenEstadisticas },
     { icono: Palette, texto: 'Personalizar tema', abrir: onOpenThemeModal },
   ];
@@ -381,14 +396,19 @@ export const Header: React.FC<Props> = ({
                     const r = e.currentTarget.getBoundingClientRect();
                     setMenuHerramientas(prev => (prev ? null : { top: r.bottom + 6, right: Math.max(8, document.documentElement.clientWidth - r.right) }));
                 }}
-                className={`p-2 rounded-lg transition-colors ${menuHerramientas ? 'bg-primary/20 text-primary' : 'bg-bg-surface text-main/60 hover:text-main hover:bg-main/10'}`}
-                title="Herramientas: precios, imprimir, pimpear, wanted, estadísticas y tema"
+                className={`relative p-2 rounded-lg transition-colors ${menuHerramientas ? 'bg-primary/20 text-primary' : 'bg-bg-surface text-main/60 hover:text-main hover:bg-main/10'}`}
+                title={
+                    arquetiposNuevos > 0
+                        ? `Herramientas · ${arquetiposNuevos} ${arquetiposNuevos === 1 ? 'carta nueva' : 'cartas nuevas'} en tus arquetipos`
+                        : 'Herramientas: precios, imprimir, pimpear, wanted, arquetipos, estadísticas y tema'
+                }
                 aria-label="Herramientas"
                 aria-haspopup="menu"
                 aria-expanded={menuHerramientas !== null}
                 data-menu-herramientas
             >
                 <LayoutGrid size={16} />
+                {arquetiposNuevos > 0 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-primary ring-2 ring-bg-surface" />}
             </button>
 
             {/*

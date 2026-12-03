@@ -12,6 +12,9 @@ import { HojasBuscadasModal } from './components/Modals/HojasBuscadasModal';
 import { PimpearModal } from './components/Modals/PimpearModal';
 import { EstadisticasModal } from './components/Modals/EstadisticasModal';
 import { WantedCardmarketModal } from './components/Modals/WantedCardmarketModal';
+import { ArquetiposModal } from './components/Modals/ArquetiposModal';
+import { NovedadesModal } from './components/Modals/NovedadesModal';
+import { useArquetiposNuevos } from './components/useArquetiposNuevos';
 import { ThemeModal } from './components/Modals/ThemeModal';
 import { BackupModal } from './components/Modals/BackupModal';
 import { PriceMovesModal } from './components/Modals/PriceMovesModal';
@@ -74,6 +77,11 @@ function App() {
   const [pimpear, setPimpear] = useState(false);
   const [estadisticas, setEstadisticas] = useState(false);
   const [wantedCm, setWantedCm] = useState(false);
+  const [arquetipos, setArquetipos] = useState(false);
+  const [novedades, setNovedades] = useState(false);
+  const arquetiposNuevos = useArquetiposNuevos(state.db.folders);
+  /** Carpeta en la que añadir la carta abierta desde la ventana de arquetipos. */
+  const [carpetaParaAnadir, setCarpetaParaAnadir] = useState<string | null>(null);
   
   // Selection Mode State
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -504,6 +512,9 @@ function App() {
         onOpenPimpear={() => setPimpear(true)}
         onOpenEstadisticas={() => setEstadisticas(true)}
         onOpenWantedCardmarket={() => setWantedCm(true)}
+        onOpenArquetipos={() => setArquetipos(true)}
+        onOpenNovedades={() => setNovedades(true)}
+        arquetiposNuevos={arquetiposNuevos}
         onOpenThemeModal={() => setIsThemeModalOpen(true)}
         isSelectionMode={isSelectionMode}
         onToggleSelectionMode={() => setIsSelectionMode(prev => !prev)}
@@ -716,7 +727,7 @@ function App() {
                             portada={carpetaActiva?.img}
                             estilo={carpetaActiva?.album}
                             onEstilo={carpetaActiva ? (album) => dispatch({ type: 'SET_FOLDER_ALBUM', payload: { id: carpetaActiva.id, album } }) : undefined}
-                            teclado={personalizado === undefined && !hojasBuscadas && !pimpear && !estadisticas && !wantedCm && !isCardModalOpen && !isSearchModalOpen && !isFolderModalOpen && !isThemeModalOpen && !isBackupModalOpen && !isPriceMovesOpen}
+                            teclado={personalizado === undefined && !hojasBuscadas && !pimpear && !estadisticas && !wantedCm && !arquetipos && !novedades && !isCardModalOpen && !isSearchModalOpen && !isFolderModalOpen && !isThemeModalOpen && !isBackupModalOpen && !isPriceMovesOpen}
                         />
                     )}
                 </motion.div>
@@ -863,6 +874,17 @@ function App() {
         {pimpear && <PimpearModal onClose={() => setPimpear(false)} onOpenCard={handleCardPress} />}
         {estadisticas && <EstadisticasModal onClose={() => setEstadisticas(false)} onOpenCard={handleCardPress} />}
         {wantedCm && <WantedCardmarketModal onClose={() => setWantedCm(false)} />}
+        {novedades && <NovedadesModal onClose={() => setNovedades(false)} />}
+        {arquetipos && (
+            <ArquetiposModal
+                onClose={() => setArquetipos(false)}
+                onOpenCard={handleCardPress}
+                onAddCard={(carta, carpetaId) => {
+                    setCarpetaParaAnadir(carpetaId);
+                    handleSelectApiCard(carta);
+                }}
+            />
+        )}
         {personalizado !== undefined && (
             <PersonalizadoModal existente={personalizado} onClose={() => setPersonalizado(undefined)} />
         )}
@@ -873,6 +895,7 @@ function App() {
                     setIsCardModalOpen(false);
                     setBusquedaViva(false);
                     setLastCreatedFolderId(null); // Clear persistent new folder ID to respect active folder on next open
+                    setCarpetaParaAnadir(null);
                 }}
                 onVolver={busquedaViva && !editingCard ? () => { setIsCardModalOpen(false); setIsSearchModalOpen(true); } : undefined}
                 initialApiCard={selectedApiCard}
@@ -882,6 +905,7 @@ function App() {
                     setIsFolderModalOpen(true);
                 }}
                 newFolderId={lastCreatedFolderId}
+                carpetaInicial={carpetaParaAnadir}
             />
         )}
       </AnimatePresence>

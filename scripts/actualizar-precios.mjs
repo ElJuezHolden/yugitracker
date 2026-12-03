@@ -1828,6 +1828,41 @@ for (let i = 0; i < TROZOS; i++) {
 if (process.env.INFORME) await writeFile(process.env.INFORME, JSON.stringify(informe));
 
 /*
+ * Novedades: las colecciones salidas en los últimos 90 días y las que salen en
+ * los próximos 120, con cuántas de sus versiones tienen ya precio de Cardmarket.
+ * Las ediciones nuevas son las que dan problemas (rarezas provisionales, artes
+ * que faltan, dos expansiones parecidas en Cardmarket…), y así se ven en la web
+ * (Herramientas → Novedades) antes de que una carta salga sin precio.
+ */
+try {
+  const ahora = Date.now();
+  const sets = [];
+  for (const s of setsYgo) {
+    const fecha = s.tcg_date ? Date.parse(s.tcg_date) : NaN;
+    if (!Number.isFinite(fecha) || fecha < ahora - 90 * DIA_MS || fecha > ahora + 120 * DIA_MS) continue;
+    const cartasSet = setsCartas.get(s.set_name);
+    const claves = new Map();
+    for (const impresiones of cartasSet?.values() ?? []) for (const imp of impresiones) claves.set(`${imp.id}|${imp.code}|${imp.rarity}`, imp);
+    let conPrecioSet = 0;
+    for (const imp of claves.values()) if (productoDe.get(imp.id)?.[`${imp.code}|${imp.rarity}`] != null) conPrecioSet++;
+    sets.push({
+      set: s.set_name,
+      codigo: String(s.set_code || '').toUpperCase(),
+      fecha: s.tcg_date,
+      cartas: cartasSet?.size ?? 0,
+      versiones: claves.size,
+      conPrecio: conPrecioSet,
+      expansion: emparejados.find(([nombre]) => nombre === s.set_name)?.[1] ?? null,
+      deYugipedia: setsDeYugipedia.has(s.set_name),
+    });
+  }
+  sets.sort((a, b) => b.fecha.localeCompare(a.fecha) || a.set.localeCompare(b.set));
+  await writeFile(join(CARPETA, 'novedades.json'), JSON.stringify({ v: 1, actualizado: hoy, sets }));
+} catch (e) {
+  console.warn(`No se pudo escribir el informe de novedades: ${e.message}`);
+}
+
+/*
  * Nombres en español también con los números de los artes alternativos.
  * Yugipedia los da por el número impreso en la carta, pero YGOPRODeck a veces
  * usa como principal el de otro arte (Barrel Dragon: 81480461 en vez de

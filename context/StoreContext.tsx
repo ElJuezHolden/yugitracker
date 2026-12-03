@@ -55,6 +55,7 @@ type Action =
   // DB Actions
   | { type: 'SAVE_FOLDER'; payload: Folder }
   | { type: 'SET_FOLDER_ALBUM'; payload: { id: string; album: AlbumEstilo | undefined } }
+  | { type: 'SET_FOLDER_ARQUETIPOS'; payload: { id: string } & Partial<Pick<Folder, 'arquetipos' | 'arquetiposDescartados' | 'arquetiposVistos'>> }
   | { type: 'DELETE_FOLDER'; payload: string }
   | { type: 'DELETE_FOLDERS'; payload: string[] }
   | { type: 'RESTORE_FOLDER'; payload: { folder: Folder; index: number } }
@@ -268,8 +269,11 @@ const reducer = (state: AppState, action: Action): AppState => {
             ...action.payload,
             cardSort: f.cardSort,
             cardSortDir: f.cardSortDir,
-            // La ventana de la carpeta no sabe de colores del álbum: se conservan.
+            // La ventana de la carpeta no sabe de colores del álbum ni de arquetipos: se conservan.
             album: action.payload.album ?? f.album,
+            arquetipos: action.payload.arquetipos ?? f.arquetipos,
+            arquetiposDescartados: action.payload.arquetiposDescartados ?? f.arquetiposDescartados,
+            arquetiposVistos: action.payload.arquetiposVistos ?? f.arquetiposVistos,
         } : f);
       } else {
         // New Folder: Initialize with defaults
@@ -280,6 +284,10 @@ const reducer = (state: AppState, action: Action): AppState => {
         }];
       }
       return { ...state, db: { ...state.db, folders: newFolders } };
+    }
+    case 'SET_FOLDER_ARQUETIPOS': {
+      const { id, ...cambios } = action.payload;
+      return { ...state, db: { ...state.db, folders: state.db.folders.map((f) => (f.id === id ? { ...f, ...cambios } : f)) } };
     }
     case 'SET_FOLDER_ALBUM':
       return {

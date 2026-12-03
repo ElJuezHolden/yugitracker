@@ -15,6 +15,12 @@ export interface Folder {
   cardSortDir?: SortDirection;
   /** Colores de su álbum (vista álbum). */
   album?: AlbumEstilo;
+  /** Arquetipos que sigue (Red-Eyes…): para ver qué cartas suyas faltan. */
+  arquetipos?: string[];
+  /** Arquetipos que se le sugirieron y se dijo que no: no se vuelven a sugerir. */
+  arquetiposDescartados?: string[];
+  /** Por arquetipo, las cartas (id) que ya se habían visto: las demás salen como nuevas. */
+  arquetiposVistos?: Record<string, number[]>;
 }
 
 /** Colores del álbum de una carpeta. Lo que no se indica, por defecto. */

@@ -99,6 +99,9 @@ async function request(params: string, signal?: AbortSignal): Promise<ApiCard[]>
   return data;
 }
 
+/** Consulta directa a la API de cartas (con su caché y su pausa entre peticiones); 400 = ninguna. */
+export const consultarCartas = (params: string, signal?: AbortSignal): Promise<ApiCard[]> => request(params, signal);
+
 /*
  * Nombres en español. La API de YGOPRODeck no los tiene; los saca cada semana
  * GitHub Actions de Yugipedia (scripts/actualizar-nombres.mjs) y se publican con
