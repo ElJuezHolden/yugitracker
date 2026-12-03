@@ -209,6 +209,48 @@ try {
   console.warn(`No se pudieron corregir las rarezas con Yugipedia: ${e.message}`);
 }
 
+/*
+ * Cartas que YGOPRODeck tiene sin ninguna edición: unas 530, entre ellas 88
+ * fichas (Grinder Token: Cardmarket la vende en el "Token Pack", TKN3-EN001,
+ * pero sin edición no había nada que emparejar y salía sin precio). Se piden a
+ * Yugipedia sus ediciones en inglés. Las de solo Japón no tienen: no se añade
+ * nada. Si el set de Yugipedia no se llama igual en YGOPRODeck, se usa el de
+ * YGOPRODeck con ese prefijo (el mayor), como con las cartas extra.
+ */
+let edicionesAnadidas = 0;
+try {
+  const sinEdiciones = cartas.filter((c) => !c.card_sets?.length);
+  const nombresSets = new Set(setsYgo.map((x) => x.set_name));
+  const mayorDelPrefijo = new Map();
+  for (const x of setsYgo) {
+    const pre = String(x.set_code || '').toUpperCase();
+    const ya = mayorDelPrefijo.get(pre);
+    if (pre && (!ya || (x.num_of_cards ?? 0) > (ya.num_of_cards ?? 0))) mayorDelPrefijo.set(pre, x);
+  }
+  for (let i = 0; i < sinEdiciones.length; i += 50) {
+    const lote = sinEdiciones.slice(i, i + 50);
+    const deYugipedia = await impresionesYugipedia(lote.map((c) => c.name));
+    for (const c of lote) {
+      const sets = [];
+      for (const p of deYugipedia.get(c.name) ?? []) {
+        const rarity = formaBuena.get(plana(rarezaCompleta(p.rarity))) ?? rarezaCompleta(p.rarity);
+        if (rarezaFalsa(rarity) || sets.some((x) => x.set_code === p.code && x.set_rarity === rarity)) continue;
+        const delPrefijo = mayorDelPrefijo.get(p.code.split('-')[0].toUpperCase());
+        const set_name = nombresSets.has(p.set) || !delPrefijo ? p.set : delPrefijo.set_name;
+        sets.push({ set_name, set_code: p.code, set_rarity: rarity, set_rarity_code: '', set_price: '0' });
+      }
+      if (sets.length) {
+        c.card_sets = sets;
+        edicionesAnadidas += sets.length;
+      }
+    }
+    await esperar(1000);
+  }
+} catch (e) {
+  yugipediaCaida = true;
+  console.warn(`No se pudieron buscar en Yugipedia las ediciones que le faltan a YGOPRODeck: ${e.message}`);
+}
+
 // ---------------------------------------------------------------------------
 // Emparejar Cardmarket con YGOPRODeck
 // ---------------------------------------------------------------------------
@@ -1623,6 +1665,13 @@ const numeroDe = (texto) => {
 let fichasGaleria = 0;
 let fichasConPrecio = 0;
 /*
+ * Fichas de la galería que ahora tiene YGOPRODeck con su edición (se la pone el
+ * repaso de "cartas sin ninguna edición"): su número de ficha → el de la carta,
+ * para que las copias guardadas con el de la ficha sigan encontrando su precio
+ * (Laval Token UP01-EN050). Va a alias.json.
+ */
+const aliasFichas = new Map();
+/*
  * Fichas que en Cardmarket se llaman igual dentro de su expansión: qué producto
  * es cada una, comprobado en su página (el número que enseña Cardmarket) y con
  * sus cifras. LC03: "Kuriboh Token (V.2)" es la 006, la rosa (259189); la V.1,
@@ -1662,7 +1711,11 @@ try {
     if (!set) continue;
     const nombrada = enlaces.slice(iSet + 1).find((x) => / Token$/.test(x));
     const base = nombrada ? ygoPorNombre.get(norm(nombrada)) : undefined;
-    if (base?.card_sets?.some((x) => String(x.set_code).toUpperCase() === code)) continue; // Esa ya la tiene YGOPRODeck.
+    if (base?.card_sets?.some((x) => String(x.set_code).toUpperCase() === code)) {
+      // Esa ya la tiene YGOPRODeck: la ficha que se hacía antes con ese código pasa a ser esa carta.
+      aliasFichas.set(ID_FICHA + numeroDe(`${code}|${archivo.trim().replace(/^File:/, '')}`), base.id);
+      continue;
+    }
     lineas.push({ archivo: archivo.trim().replace(/^File:/, ''), code, rarity, set, nombre: nombrada ?? 'Token', base });
   }
   const imagenDe = new Map();
@@ -1681,13 +1734,36 @@ try {
     }
     await esperar(1000);
   }
-  /** Expansión de Cardmarket de una colección de la galería: por su nombre o, si Yugipedia la llama distinto, por el prefijo del código. */
+  /*
+   * Expansión de Cardmarket de una colección de la galería por los nombres de
+   * sus fichas, si ni el nombre ni el prefijo la dan: el "Token Pack" (TKN3) no
+   * está en YGOPRODeck, pero Cardmarket tiene una expansión con sus 9 fichas
+   * (Grinder Token, Skyblaster Token…). Solo con 3 fichas con nombre o más, casi
+   * todas en esa expansión y sin otra que empate: con una o dos, el nombre de una
+   * ficha sale en muchas expansiones.
+   */
+  const porFichas = new Map();
+  const expansionPorFichas = (set) => {
+    if (porFichas.has(set)) return porFichas.get(set);
+    const nombres = [...new Set(lineas.filter((x) => x.set === set && x.nombre !== 'Token').map((x) => norm(x.nombre)))];
+    let exp;
+    if (nombres.length >= 3) {
+      const cuenta = new Map();
+      for (const n of nombres) for (const e of expansionesDe.get(n) ?? []) cuenta.set(e, (cuenta.get(e) ?? 0) + 1);
+      const orden = [...cuenta].sort((a, b) => b[1] - a[1]);
+      if (orden.length && orden[0][1] / nombres.length >= 0.8 && !(orden[1] && orden[1][1] === orden[0][1])) exp = orden[0][0];
+    }
+    porFichas.set(set, exp);
+    return exp;
+  };
+  /** Expansión de Cardmarket de una colección de la galería: por su nombre o, si Yugipedia la llama distinto, por el prefijo del código, o por sus fichas. */
   const expansionDeFicha = (l) => {
     const porNombre = emparejados.find(([nombre]) => nombre === l.set)?.[1];
     if (porNombre != null) return porNombre;
     const prefijo = l.code.split('-')[0];
     const delPrefijo = new Set(setsYgo.filter((x) => String(x.set_code).toUpperCase() === prefijo).map((x) => emparejados.find(([nombre]) => nombre === x.set_name)?.[1]).filter((x) => x != null));
-    return delPrefijo.size === 1 ? [...delPrefijo][0] : undefined;
+    if (delPrefijo.size === 1) return [...delPrefijo][0];
+    return expansionPorFichas(l.set);
   };
   for (const l of lineas) {
     // Por código y arte: algún código está repetido con dos dibujos (TKN4-EN020).
@@ -1902,6 +1978,10 @@ try {
       numAlias++;
     }
   }
+  for (const [ficha, carta] of aliasFichas) {
+    alias[ficha] = carta;
+    numAlias++;
+  }
   /*
    * Y el nombre de Cardmarket de las cartas que allí se llaman distinto (las
    * Skill, "Kuwagata alpha"…): con el de YGOPRODeck, el enlace "Todas" de la web
@@ -1964,5 +2044,5 @@ try {
   // Sin archivo de nombres no hay nada que completar.
 }
 console.log(
-  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas, ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta (${skillsCasadas} de cartas Skill); ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
+  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${edicionesAnadidas} ediciones de Yugipedia para cartas que YGOPRODeck tiene sin ninguna; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas, ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta (${skillsCasadas} de cartas Skill); ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
 );
