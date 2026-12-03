@@ -5,7 +5,7 @@ import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card } from '../../types';
 import { ID_ALL, normalizeStr } from '../../utils';
 import { EXTRA_ID_MIN } from '../../services/cardService';
-import { arquetiposSugeridos, cartasDeArquetipo, listaArquetipos, type CartaArquetipo } from '../../services/arquetipos';
+import { arquetiposSugeridos, cartasDeArquetipo, esReciente, listaArquetipos, type CartaArquetipo } from '../../services/arquetipos';
 import { displayName, useNameMode, useSpanishNames } from '../useCardName';
 
 /*
@@ -137,7 +137,8 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         const ya = porId.get(x.carta.id);
         if (ya) {
           ya.de.push(a);
-          if (x.papel === 'miembro') ya.papel = 'miembro';
+          // Vale el papel más cercano: miembro, luego apoyo, luego relacionada.
+          if (x.papel === 'miembro' || (x.papel === 'apoyo' && ya.papel === 'relacionada')) ya.papel = x.papel;
         } else porId.set(x.carta.id, { ...x, de: [a] });
       }
     }
@@ -165,6 +166,9 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   // --- Filtros ---
   const [soloFaltan, setSoloFaltan] = useState(false);
   const [conApoyo, setConApoyo] = useState(true);
+  const [conRelacionadas, setConRelacionadas] = useState(true);
+  const entra = (f: { papel: CartaArquetipo['papel']; salidaTcg: string | null }) =>
+    (f.papel === 'miembro' || (f.papel === 'apoyo' ? conApoyo : conRelacionadas)) && (conOcg || f.salidaTcg != null);
   const [conOcg, setConOcg] = useState(false);
 
   const nombreCarpeta = useMemo(() => new Map(state.db.folders.map((f) => [f.id, f.name])), [state.db.folders]);
@@ -206,16 +210,16 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         copia: aqui ?? otra ?? wanted ?? null,
         estado,
         // Nueva si algún arquetipo suyo ya se había mirado y en ninguno estaba.
-        nueva: x.de.some((a) => yaVistos.has(a)) && !x.de.some((a) => yaVistos.get(a)?.has(x.carta.id)),
+        nueva: x.de.some((a) => yaVistos.has(a)) && !x.de.some((a) => yaVistos.get(a)?.has(x.carta.id)) && esReciente(x),
         proxima: x.salidaTcg != null && x.salidaTcg > dia,
       };
     });
   }, [lista, copiasDe, carpetaId, yaVistos]);
 
   const visibles = filas.filter(
-    (f) => (conApoyo || f.papel === 'miembro') && (conOcg || f.salidaTcg != null) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted'),
+    (f) => entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted'),
   );
-  const contables = filas.filter((f) => (conApoyo || f.papel === 'miembro') && (conOcg || f.salidaTcg != null));
+  const contables = filas.filter(entra);
   const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
   const nuevas = filas.filter((f) => f.nueva && (conOcg || f.salidaTcg != null));
 
@@ -363,6 +367,10 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     <input type="checkbox" className="accent-primary" checked={conApoyo} onChange={(e) => setConApoyo(e.target.checked)} />
                     Con cartas de apoyo
                   </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer" title="Cartas relacionadas con el arquetipo sin ser de él ni nombrarlo (el apartado «Related» de la wiki)">
+                    <input type="checkbox" className="accent-primary" checked={conRelacionadas} onChange={(e) => setConRelacionadas(e.target.checked)} />
+                    Con relacionadas
+                  </label>
                   <label className="flex items-center gap-1.5 cursor-pointer" title="Cartas que aún no han salido fuera de Japón">
                     <input type="checkbox" className="accent-primary" checked={conOcg} onChange={(e) => setConOcg(e.target.checked)} />
                     Con las de solo Japón
@@ -412,7 +420,9 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                       <span className="flex flex-wrap gap-1">
                         <span className={`text-[10px] px-1.5 py-0.5 rounded border truncate max-w-full ${ESTADO[f.estado].clase}`}>{ESTADO[f.estado].texto(f)}</span>
                         {activos.length > 1 && <span className="text-[10px] px-1.5 py-0.5 rounded border border-primary/30 text-primary/90 truncate max-w-full">{f.de.join(' · ')}</span>}
-                        {f.papel === 'apoyo' && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Apoyo</span>}
+                        {f.papel !== 'miembro' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">{f.papel === 'apoyo' ? 'Apoyo' : 'Relacionada'}</span>
+                        )}
                         {f.proxima && <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-500/30 text-amber-300">Sale el {fechaCorta(f.salidaTcg!)}</span>}
                         {f.salidaTcg == null && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Solo Japón</span>}
                       </span>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Folder } from '../types';
-import { cartasDeArquetipo } from '../services/arquetipos';
+import { cartasDeArquetipo, esReciente } from '../services/arquetipos';
 
 /*
  * Cuántas cartas nuevas hay en los arquetipos que siguen las carpetas (las que
@@ -23,7 +23,7 @@ export function useArquetiposNuevos(carpetas: Folder[]): number {
         if (!vistos) continue; // Aún no se ha mirado: todas cuentan como vistas al abrirlo.
         try {
           const ya = new Set(vistos);
-          total += (await cartasDeArquetipo(arquetipo)).filter((x) => x.salidaTcg != null && !ya.has(x.carta.id)).length;
+          total += (await cartasDeArquetipo(arquetipo)).filter((x) => x.salidaTcg != null && esReciente(x) && !ya.has(x.carta.id)).length;
         } catch {
           // Sin conexión con las fuentes: se mira la próxima vez.
         }

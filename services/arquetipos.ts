@@ -7,14 +7,15 @@ import { consultarCartas } from './cardService';
  *
  * Dos fuentes, porque ninguna basta sola:
  *   - YGOPRODeck da UN arquetipo por carta (campo `archetype`): Red-Eyes, 40.
- *   - Yugipedia separa los miembros del arquetipo (propiedad "Archseries") de
- *     las cartas de apoyo que lo nombran ("Archetype support"), y una carta
- *     puede ser de varios: Red-Eyes, unas 70 sin contar las de anime y juegos.
+ *   - Yugipedia separa los miembros del arquetipo (propiedad "Archseries"), las
+ *     cartas de apoyo que lo nombran ("Archetype support") y las relacionadas
+ *     ("Archseries related": Griffoh o Wretched Ghost of the Attic en Kuriboh),
+ *     y una carta puede ser de varios: Red-Eyes, unas 70 sin contar las de anime.
  * Se juntan, y los nombres que solo da Yugipedia se piden a YGOPRODeck (así
  * quedan fuera las del anime y los videojuegos, que no son cartas reales).
  */
 
-export type Papel = 'miembro' | 'apoyo';
+export type Papel = 'miembro' | 'apoyo' | 'relacionada';
 
 export interface CartaArquetipo {
   carta: ApiCard;
@@ -49,9 +50,15 @@ export function listaArquetipos(): Promise<string[]> {
  */
 async function deYugipedia(propiedad: string, arquetipo: string): Promise<string[]> {
   const titulos: string[] = [];
+  /*
+   * Si el arquetipo se llama como una carta, en Yugipedia es "Kuriboh
+   * (archetype)" (y algunas series, "X (series)"); con solo "Kuriboh" no salía
+   * ninguna y quedaba lo que da YGOPRODeck. Se piden las tres formas a la vez.
+   */
+  const valores = [arquetipo, `${arquetipo} (archetype)`, `${arquetipo} (series)`].join('||');
   for (let offset: number | null = 0; offset != null && offset < 5000; ) {
     const url = new URL(YUGIPEDIA);
-    const params = { action: 'ask', format: 'json', origin: '*', query: `[[${propiedad}::${arquetipo}]]|limit=500|offset=${offset}` };
+    const params = { action: 'ask', format: 'json', origin: '*', query: `[[${propiedad}::${valores}]]|limit=500|offset=${offset}` };
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     const res = await fetch(url, { headers: CABECERA });
     if (!res.ok) throw new Error(`Yugipedia respondió ${res.status}`);
@@ -64,6 +71,19 @@ async function deYugipedia(propiedad: string, arquetipo: string): Promise<string
 
 const salidaTcg = (c: ApiCard): string | null => c.misc_info?.find((m) => m.tcg_date)?.tcg_date ?? null;
 
+/*
+ * Si una carta que no se había visto cuenta como "nueva": solo si es de verdad
+ * reciente (salida en el último año, por salir o aún solo en Japón). Al añadir
+ * fuentes (las relacionadas, o "Kuriboh (archetype)") aparecían de golpe cartas
+ * de hace años que no son novedad.
+ */
+export function esReciente(x: CartaArquetipo, hoy = new Date()): boolean {
+  if (x.salidaTcg == null) return true;
+  const haceUnAno = new Date(hoy);
+  haceUnAno.setFullYear(hoy.getFullYear() - 1);
+  return x.salidaTcg >= haceUnAno.toISOString().slice(0, 10);
+}
+
 const pedidas = new Map<string, Promise<CartaArquetipo[]>>();
 
 /** Las cartas de un arquetipo, miembros primero. Una sola vez por sesión. */
@@ -71,28 +91,31 @@ export function cartasDeArquetipo(arquetipo: string): Promise<CartaArquetipo[]> 
   let p = pedidas.get(arquetipo);
   if (!p) {
     p = (async () => {
-      const [deYgo, miembrosYp, apoyoYp] = await Promise.all([
+      const [deYgo, miembrosYp, apoyoYp, relacionadasYp] = await Promise.all([
         consultarCartas(`archetype=${encodeURIComponent(arquetipo)}&misc=yes`),
         deYugipedia('Archseries', arquetipo).catch(() => [] as string[]),
         deYugipedia('Archetype support', arquetipo).catch(() => [] as string[]),
+        deYugipedia('Archseries related', arquetipo).catch(() => [] as string[]),
       ]);
       const porNombre = new Map(deYgo.map((c) => [c.name.toLowerCase(), c]));
-      const faltan = [...new Set([...miembrosYp, ...apoyoYp])].filter((n) => !porNombre.has(n.toLowerCase()));
+      const faltan = [...new Set([...miembrosYp, ...apoyoYp, ...relacionadasYp])].filter((n) => !porNombre.has(n.toLowerCase()));
       // De 30 en 30: la dirección no puede ser infinita. Los que no existen en YGOPRODeck no vuelven.
       for (let i = 0; i < faltan.length; i += 30) {
         const lote = faltan.slice(i, i + 30).join('|');
         for (const c of await consultarCartas(`name=${encodeURIComponent(lote)}&misc=yes`)) porNombre.set(c.name.toLowerCase(), c);
       }
       const miembros = new Set(miembrosYp.map((n) => n.toLowerCase()));
+      const apoyo = new Set(apoyoYp.map((n) => n.toLowerCase()));
       const out: CartaArquetipo[] = [];
       const vistos = new Set<number>();
       for (const [nombre, carta] of porNombre) {
         if (vistos.has(carta.id)) continue;
         vistos.add(carta.id);
-        const papel: Papel = carta.archetype === arquetipo || miembros.has(nombre) ? 'miembro' : 'apoyo';
+        const papel: Papel = carta.archetype === arquetipo || miembros.has(nombre) ? 'miembro' : apoyo.has(nombre) ? 'apoyo' : 'relacionada';
         out.push({ carta, papel, salidaTcg: salidaTcg(carta) });
       }
-      return out.sort((a, b) => Number(a.papel === 'apoyo') - Number(b.papel === 'apoyo') || a.carta.name.localeCompare(b.carta.name));
+      const orden: Record<Papel, number> = { miembro: 0, apoyo: 1, relacionada: 2 };
+      return out.sort((a, b) => orden[a.papel] - orden[b.papel] || a.carta.name.localeCompare(b.carta.name));
     })().catch((e: unknown) => {
       pedidas.delete(arquetipo);
       throw e;
