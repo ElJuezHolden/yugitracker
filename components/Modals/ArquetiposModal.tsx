@@ -45,8 +45,23 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const carpeta = carpetas.find((f) => f.id === carpetaId);
   const seguidos = useMemo(() => carpeta?.arquetipos ?? [], [carpeta]);
 
-  const [elegido, setElegido] = useState<string | null>(null);
-  const arquetipo = elegido && seguidos.includes(elegido) ? elegido : (seguidos[0] ?? null);
+  /*
+   * Arquetipos que se están viendo: uno o varios a la vez (una carpeta de
+   * Peluchanimales sigue Fluffal, Edge Imp y Frightfur, y se quieren ver juntos).
+   * `null` = todos los que sigue la carpeta; si se quitan todos, también.
+   */
+  const [elegidos, setElegidos] = useState<string[] | null>(null);
+  const activos = useMemo(() => {
+    const e = (elegidos ?? seguidos).filter((a) => seguidos.includes(a));
+    return e.length ? e : seguidos;
+  }, [elegidos, seguidos]);
+  const alternar = (a: string) =>
+    setElegidos((prev) => {
+      const base = (prev ?? seguidos).filter((x) => seguidos.includes(x));
+      return base.includes(a) ? base.filter((x) => x !== a) : [...base, a];
+    });
+  /** Para los textos: "Fluffal" o "Fluffal + Edge Imp". */
+  const arquetipo = activos.length ? activos.join(' + ') : null;
 
   // --- Sugerencias: el arquetipo de la mayoría de la carpeta ---
   const idsCarpeta = useMemo(
@@ -83,7 +98,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const seguir = (a: string) => {
     if (!carpeta) return;
     dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetipos: [...seguidos, a] } });
-    setElegido(a);
+    setElegidos((prev) => (prev ? [...prev, a] : null));
     setBuscando('');
   };
   const dejar = (a: string) => {
@@ -91,38 +106,61 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     const vistos = { ...(carpeta.arquetiposVistos ?? {}) };
     delete vistos[a];
     dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetipos: seguidos.filter((x) => x !== a), arquetiposVistos: vistos } });
+    setElegidos((prev) => prev?.filter((x) => x !== a) ?? null);
   };
   const descartar = (a: string) => {
     if (!carpeta) return;
     dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetiposDescartados: [...(carpeta.arquetiposDescartados ?? []), a] } });
   };
 
-  // --- Cartas del arquetipo ---
-  const [cartas, setCartas] = useState<{ arquetipo: string; lista: CartaArquetipo[] | null; error?: boolean } | null>(null);
+  // --- Cartas de los arquetipos que se ven (cada uno se pide una vez) ---
+  const [cargadas, setCargadas] = useState<Record<string, CartaArquetipo[] | 'error'>>({});
   useEffect(() => {
-    if (!arquetipo) return;
     let vivo = true;
-    // Mientras llega, `lista` es null: solo cuenta la del arquetipo elegido.
-    cartasDeArquetipo(arquetipo)
-      .then((lista) => vivo && setCartas({ arquetipo, lista }))
-      .catch(() => vivo && setCartas({ arquetipo, lista: [], error: true }));
+    for (const a of activos) {
+      if (cargadas[a] !== undefined) continue;
+      cartasDeArquetipo(a)
+        .then((l) => vivo && setCargadas((prev) => ({ ...prev, [a]: l })))
+        .catch(() => vivo && setCargadas((prev) => ({ ...prev, [a]: 'error' })));
+    }
     return () => {
       vivo = false;
     };
-  }, [arquetipo]);
-  const lista = cartas?.arquetipo === arquetipo ? cartas.lista : null;
-  const errorCarga = cartas?.arquetipo === arquetipo && cartas.error;
+  }, [activos, cargadas]);
+  const errorCarga = activos.some((a) => cargadas[a] === 'error');
+  /** Todas las cartas de los arquetipos que se ven, sin repetir, con de qué arquetipos es cada una. */
+  const lista = useMemo(() => {
+    if (!activos.every((a) => Array.isArray(cargadas[a]))) return null;
+    const porId = new Map<number, CartaArquetipo & { de: string[] }>();
+    for (const a of activos) {
+      for (const x of cargadas[a] as CartaArquetipo[]) {
+        const ya = porId.get(x.carta.id);
+        if (ya) {
+          ya.de.push(a);
+          if (x.papel === 'miembro') ya.papel = 'miembro';
+        } else porId.set(x.carta.id, { ...x, de: [a] });
+      }
+    }
+    return [...porId.values()];
+  }, [activos, cargadas]);
 
   // La primera vez que se ven las cartas de un arquetipo, todas cuentan como vistas: nuevas, las de después.
-  const vistos = carpeta && arquetipo ? carpeta.arquetiposVistos?.[arquetipo] : undefined;
   useEffect(() => {
-    if (!carpeta || !arquetipo || !lista || lista.length === 0 || vistos) return;
-    dispatch({
-      type: 'SET_FOLDER_ARQUETIPOS',
-      payload: { id: carpeta.id, arquetiposVistos: { ...(carpeta.arquetiposVistos ?? {}), [arquetipo]: lista.map((x) => x.carta.id) } },
+    if (!carpeta) return;
+    const pendientes = activos.filter((a) => {
+      const l = cargadas[a];
+      return Array.isArray(l) && l.length > 0 && !carpeta.arquetiposVistos?.[a];
     });
-  }, [carpeta, arquetipo, lista, vistos, dispatch]);
-  const yaVistos = useMemo(() => new Set(vistos ?? []), [vistos]);
+    if (pendientes.length === 0) return;
+    const vistos = { ...(carpeta.arquetiposVistos ?? {}) };
+    for (const a of pendientes) vistos[a] = (cargadas[a] as CartaArquetipo[]).map((x) => x.carta.id);
+    dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetiposVistos: vistos } });
+  }, [carpeta, activos, cargadas, dispatch]);
+  const yaVistos = useMemo(() => {
+    const m = new Map<string, Set<number>>();
+    for (const [a, ids] of Object.entries(carpeta?.arquetiposVistos ?? {})) m.set(a, new Set(ids));
+    return m;
+  }, [carpeta]);
 
   // --- Filtros ---
   const [soloFaltan, setSoloFaltan] = useState(false);
@@ -167,7 +205,8 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         ...x,
         copia: aqui ?? otra ?? wanted ?? null,
         estado,
-        nueva: yaVistos.size > 0 && !yaVistos.has(x.carta.id),
+        // Nueva si algún arquetipo suyo ya se había mirado y en ninguno estaba.
+        nueva: x.de.some((a) => yaVistos.has(a)) && !x.de.some((a) => yaVistos.get(a)?.has(x.carta.id)),
         proxima: x.salidaTcg != null && x.salidaTcg > dia,
       };
     });
@@ -181,11 +220,13 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
   const nuevas = filas.filter((f) => f.nueva && (conOcg || f.salidaTcg != null));
 
   const marcarVistas = () => {
-    if (!carpeta || !arquetipo || !lista) return;
-    dispatch({
-      type: 'SET_FOLDER_ARQUETIPOS',
-      payload: { id: carpeta.id, arquetiposVistos: { ...(carpeta.arquetiposVistos ?? {}), [arquetipo]: lista.map((x) => x.carta.id) } },
-    });
+    if (!carpeta || !lista) return;
+    const vistos = { ...(carpeta.arquetiposVistos ?? {}) };
+    for (const a of activos) {
+      const l = cargadas[a];
+      if (Array.isArray(l)) vistos[a] = l.map((x) => x.carta.id);
+    }
+    dispatch({ type: 'SET_FOLDER_ARQUETIPOS', payload: { id: carpeta.id, arquetiposVistos: vistos } });
   };
 
   const nombre = (c: ApiCard) => displayName({ apiId: c.id, name: c.name, lang: 'ES' }, nombresEs, modoNombres);
@@ -232,7 +273,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   value={carpetaId}
                   onChange={(e) => {
                     setCarpetaId(e.target.value);
-                    setElegido(null);
+                    setElegidos(null);
                   }}
                   className="bg-bg-panel border border-border-base text-main rounded-lg px-2 py-1.5 text-sm outline-none"
                   aria-label="Carpeta"
@@ -244,12 +285,28 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     </option>
                   ))}
                 </select>
+                {seguidos.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setElegidos(null)}
+                    className={`rounded-full border text-sm px-3 py-0.5 font-semibold ${activos.length === seguidos.length ? 'border-primary bg-primary/15 text-main' : 'border-border-base bg-bg-panel text-main/80 hover:text-main'}`}
+                    title="Ver las cartas de todos los arquetipos de la carpeta"
+                  >
+                    Todos
+                  </button>
+                )}
                 {seguidos.map((a) => (
                   <span
                     key={a}
-                    className={`flex items-center gap-1 rounded-full border text-sm pl-3 pr-1 py-0.5 ${a === arquetipo ? 'border-primary bg-primary/15 text-main' : 'border-border-base bg-bg-panel text-main/80'}`}
+                    className={`flex items-center gap-1 rounded-full border text-sm pl-3 pr-1 py-0.5 ${activos.includes(a) ? 'border-primary bg-primary/15 text-main' : 'border-border-base bg-bg-panel text-main/60'}`}
                   >
-                    <button type="button" onClick={() => setElegido(a)} className="font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => alternar(a)}
+                      className="font-semibold"
+                      aria-pressed={activos.includes(a)}
+                      title={activos.includes(a) ? `Quitar ${a} de la lista` : `Ver también las cartas de ${a}`}
+                    >
                       {a}
                     </button>
                     <button type="button" onClick={() => dejar(a)} className="p-0.5 rounded-full hover:bg-main/10 text-muted hover:text-main" aria-label={`Dejar de seguir ${a}`} title="Dejar de seguir">
@@ -354,6 +411,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                       <span className="text-xs font-semibold text-main leading-tight line-clamp-2">{nombre(f.carta)}</span>
                       <span className="flex flex-wrap gap-1">
                         <span className={`text-[10px] px-1.5 py-0.5 rounded border truncate max-w-full ${ESTADO[f.estado].clase}`}>{ESTADO[f.estado].texto(f)}</span>
+                        {activos.length > 1 && <span className="text-[10px] px-1.5 py-0.5 rounded border border-primary/30 text-primary/90 truncate max-w-full">{f.de.join(' · ')}</span>}
                         {f.papel === 'apoyo' && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Apoyo</span>}
                         {f.proxima && <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-500/30 text-amber-300">Sale el {fechaCorta(f.salidaTcg!)}</span>}
                         {f.salidaTcg == null && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Solo Japón</span>}
