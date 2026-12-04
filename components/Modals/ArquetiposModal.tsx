@@ -308,9 +308,6 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         (f) => !f.oculta && entra(f) && (!soloFaltan || f.estado === 'falta' || f.estado === 'wanted') && (!mostrandoNuevas || esNuevaVisible(f)),
       );
   const contables = filas.filter((f) => !f.oculta && entra(f));
-  const cuenta = (e: Estado) => contables.filter((f) => f.estado === e).length;
-  /** Partes de la barra de progreso, en % del total (sin las ocultas, con los filtros). */
-  const parte = (e: Estado) => (contables.length ? (cuenta(e) / contables.length) * 100 : 0);
   const nuevas = filas.filter(esNuevaVisible);
 
   /*
@@ -341,6 +338,19 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
       .sort((a, b) => a.copia.name.localeCompare(b.copia.name));
   }, [carpeta, seguidos, cargadas, state.db.cards]);
   const [verFuera, setVerFuera] = useState(false);
+
+  /*
+   * Lo que cuenta: las del arquetipo (sin las ocultas, con los filtros) y además
+   * las de la carpeta que no son del arquetipo, porque si las has puesto en la
+   * carpeta es que entran en tu colección de ella (en la carpeta o wanted).
+   */
+  const fueraAqui = fuera?.filter((x) => !x.copia.isWanted).length ?? 0;
+  const fueraWanted = (fuera?.length ?? 0) - fueraAqui;
+  const total = contables.length + (fuera?.length ?? 0);
+  const cuenta = (e: Estado) =>
+    contables.filter((f) => f.estado === e).length + (e === 'aqui' ? fueraAqui : e === 'wanted' ? fueraWanted : 0);
+  /** Partes de la barra de progreso, en % del total. */
+  const parte = (e: Estado) => (total ? (cuenta(e) / total) * 100 : 0);
 
   /** Pasa a otra carpeta: con sus filtros de vista limpios y la lista arriba. */
   const cambiarCarpeta = (id: string) => {
@@ -606,7 +616,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     role="progressbar"
                     aria-label={`Cartas de ${arquetipo} en la carpeta`}
                     aria-valuemin={0}
-                    aria-valuemax={contables.length}
+                    aria-valuemax={total}
                     aria-valuenow={cuenta('aqui')}
                   >
                     <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${parte('aqui')}%` }} />
@@ -615,7 +625,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                   <span className="text-xs text-main whitespace-nowrap w-48 text-right">
                     {lista ? (
                       <>
-                        <b>{Math.floor(parte('aqui'))} %</b> <span className="text-muted">en la carpeta ({cuenta('aqui')}/{contables.length})</span>
+                        <b>{Math.floor(parte('aqui'))} %</b> <span className="text-muted">en la carpeta ({cuenta('aqui')}/{total})</span>
                       </>
                     ) : (
                       <span className="text-muted">Cargando…</span>
@@ -742,7 +752,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
               {arquetipo && lista ? (
                 <>
                   <span>
-                    <b className="text-main">{arquetipo}</b>: {contables.length} cartas
+                    <b className="text-main">{arquetipo}</b>: {total} cartas
                   </span>
                   <span className="text-emerald-300">{cuenta('aqui')} en la carpeta</span>
                   <span className="text-red-300">{cuenta('wanted')} wanted</span>
