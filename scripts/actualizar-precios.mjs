@@ -916,6 +916,9 @@ const PRODUCTO_CONFIRMADO = new Map([
   // Galaxy Serpent, Judgment of the Light: V.1 Super Rare (número 000); la otra, la del Sneak Peek.
   ['JOTL-EN000|Super Rare', 263568],
   ['JOTL-ENSP1|Ultra Rare', 263674],
+  // Machina Fortress, Machina Mayhem Structure Deck: la carta normal es la de siempre
+  // (desde 0,24 €); la dada de alta en 2018 (desde 16 €) es la Oversize. Visto por el usuario.
+  ['SDMM-EN001|Ultra Rare', 110656],
 ]);
 
 /** Reparto del día anterior: id → (clave → idProduct), para no cambiarlo sin motivo. */
