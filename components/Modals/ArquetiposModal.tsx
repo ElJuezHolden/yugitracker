@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertTriangle, Check, Eye, EyeOff, FolderSearch, Layers, Loader2, Plus, Search, Sparkles, Target, X } from 'lucide-react';
+import { AlertTriangle, Check, Eye, EyeOff, Layers, Loader2, Plus, Search, Sparkles, Target, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card } from '../../types';
 import { ID_ALL, analyzeCardType, generateId, normalizeStr } from '../../utils';
@@ -31,20 +31,6 @@ interface Props {
  * falta igual (antes salía "En «otra carpeta»" y no contaba como que faltaba).
  */
 type Estado = 'aqui' | 'wanted' | 'falta';
-
-/*
- * Otras carpetas en las que mirar si ya tienes la carta: solo informa (una
- * etiqueta en la ficha) y no cambia nada de la carpeta que se revisa, que sigue
- * contando solo lo suyo. Se guarda, por carpeta revisada, en este navegador.
- */
-const CLAVE_OTRAS = 'yugi-arquetipos-otras-carpetas';
-const leerOtras = (): Record<string, string[]> => {
-  try {
-    return JSON.parse(localStorage.getItem(CLAVE_OTRAS) ?? '{}') ?? {};
-  } catch {
-    return {};
-  }
-};
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fechaCorta = (d: string) => d.split('-').reverse().join('/');
@@ -203,25 +189,11 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     (f.papel === 'miembro' || (f.papel === 'apoyo' ? conApoyo : conRelacionadas)) && (conOcg || f.salidaTcg != null);
   const [conOcg, setConOcg] = useState(false);
 
-  // --- Mirar también en otras carpetas (solo informativo) ---
-  const [otrasPorCarpeta, setOtrasPorCarpeta] = useState<Record<string, string[]>>(leerOtras);
-  const [eligiendoOtras, setEligiendoOtras] = useState(false);
-  const otrasElegidas = useMemo(
-    () => new Set((otrasPorCarpeta[carpetaId] ?? []).filter((id) => id !== carpetaId && carpetas.some((f) => f.id === id))),
-    [otrasPorCarpeta, carpetaId, carpetas],
-  );
-  const ponerOtras = (ids: string[]) => {
-    const nuevo = { ...otrasPorCarpeta, [carpetaId]: ids };
-    if (!ids.length) delete nuevo[carpetaId];
-    setOtrasPorCarpeta(nuevo);
-    try {
-      localStorage.setItem(CLAVE_OTRAS, JSON.stringify(nuevo));
-    } catch {
-      /* sin espacio: se queda solo en esta sesión */
-    }
-  };
-  const alternarOtra = (id: string) => ponerOtras(otrasElegidas.has(id) ? [...otrasElegidas].filter((x) => x !== id) : [...otrasElegidas, id]);
-  useEffect(() => setEligiendoOtras(false), [carpetaId]);
+  /*
+   * Ver si las cartas están en otras carpetas: solo una etiqueta "En «X»" en la
+   * ficha. No cambia nada de esta carpeta (el % y los contadores siguen igual).
+   */
+  const [verOtras, setVerOtras] = useState(false);
 
   /*
    * Tus copias, por número y por nombre en inglés. Por número no basta: una carta
@@ -304,13 +276,10 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     return lista.map((x) => {
       const copias = copiasDe(x.carta);
       const enLaCarpeta = copias.filter((c) => c.folderId === carpetaId);
-      // En las otras carpetas elegidas: solo para la etiqueta, no cambia el estado.
-      const otras = new Map<string, boolean>(); // carpeta → ¿solo wanted?
-      for (const c of copias) {
-        if (!otrasElegidas.has(c.folderId)) continue;
-        otras.set(c.folderId, (otras.get(c.folderId) ?? true) && !!c.isWanted);
-      }
-      const enOtras = [...otras].map(([id, soloWanted]) => ({ nombre: carpetas.find((f) => f.id === id)?.name ?? 'Otra carpeta', soloWanted }));
+      // Las otras carpetas donde la tienes (no wanted): solo para la etiqueta, no cambia el estado.
+      const enOtras = [...new Set(copias.filter((c) => c.folderId !== carpetaId && !c.isWanted).map((c) => c.folderId))].map(
+        (id) => carpetas.find((f) => f.id === id)?.name ?? 'Otra carpeta',
+      );
       const aqui = enLaCarpeta.find((c) => !c.isWanted);
       const wanted = enLaCarpeta.find((c) => c.isWanted);
       const estado: Estado = aqui ? 'aqui' : wanted ? 'wanted' : 'falta';
@@ -325,7 +294,7 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
         enOtras,
       };
     });
-  }, [lista, copiasDe, carpetaId, yaVistos, ocultas, otrasElegidas, carpetas]);
+  }, [lista, copiasDe, carpetaId, yaVistos, ocultas, carpetas]);
 
   // Ver solo las nuevas (hasta que se marquen como vistas: entonces vuelve a todas).
   const [soloNuevas, setSoloNuevas] = useState(false);
@@ -576,43 +545,10 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     Con las de solo Japón
                   </label>
                   {carpetas.length > 1 && (
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setEligiendoOtras((v) => !v)}
-                        className={`flex items-center gap-1.5 px-2 py-0.5 rounded border transition-colors ${otrasElegidas.size ? 'border-sky-500/40 text-sky-300 bg-sky-500/10' : 'border-border-base hover:text-main'}`}
-                        title="Ver si las cartas están en otras carpetas. Solo es un aviso: en esta carpeta siguen contando igual."
-                      >
-                        <FolderSearch size={12} />
-                        {otrasElegidas.size ? `Mirando en ${otrasElegidas.size === 1 ? '1 carpeta más' : `${otrasElegidas.size} carpetas más`}` : 'Mirar en otras carpetas'}
-                      </button>
-                      {eligiendoOtras && (
-                        <>
-                          <div className="fixed inset-0 z-10" onClick={() => setEligiendoOtras(false)} />
-                          <div className="absolute z-20 left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto rounded-lg border border-border-base bg-bg-panel shadow-2xl p-2 flex flex-col gap-0.5">
-                            <div className="text-[11px] text-muted px-1 pb-1.5 leading-snug">
-                              Marca en qué carpetas mirar. Solo sale una etiqueta en la carta; aquí sigue contando igual.
-                            </div>
-                            {carpetasOrdenadas
-                              .filter((f) => f.id !== carpetaId)
-                              .map((f) => (
-                                <label key={f.id} className="flex items-center gap-2 px-1 py-1 rounded hover:bg-white/5 cursor-pointer text-main">
-                                  <input type="checkbox" className="accent-sky-400" checked={otrasElegidas.has(f.id)} onChange={() => alternarOtra(f.id)} />
-                                  <span className="truncate">{f.name}</span>
-                                </label>
-                              ))}
-                            <div className="flex gap-2 pt-1.5 mt-1 border-t border-border-base px-1">
-                              <button type="button" className="hover:text-main" onClick={() => ponerOtras(carpetas.filter((f) => f.id !== carpetaId).map((f) => f.id))}>
-                                Todas
-                              </button>
-                              <button type="button" className="hover:text-main" onClick={() => ponerOtras([])}>
-                                Ninguna
-                              </button>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </div>
+                    <label className="flex items-center gap-1.5 cursor-pointer" title="Marca con «En (carpeta)» las que tienes en otra carpeta. Solo es un aviso: aquí siguen contando igual.">
+                      <input type="checkbox" className="accent-primary" checked={verOtras} onChange={(e) => setVerOtras(e.target.checked)} />
+                      Ver si están en otras carpetas
+                    </label>
                   )}
                 </div>
               )}
@@ -767,14 +703,9 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                         )}
                         {f.proxima && <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-500/30 text-amber-300">Sale el {fechaCorta(f.salidaTcg!)}</span>}
                         {f.salidaTcg == null && <span className="text-[10px] px-1.5 py-0.5 rounded border border-border-base text-muted">Solo Japón</span>}
-                        {f.enOtras.length > 0 && (
-                          <span
-                            className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/30 text-sky-300 truncate max-w-full"
-                            title={f.enOtras.map((o) => `${o.soloWanted ? 'Wanted en' : 'En'} «${o.nombre}»`).join('\n')}
-                          >
-                            {f.enOtras.length === 1
-                              ? `${f.enOtras[0]!.soloWanted ? 'Wanted en' : 'En'} «${f.enOtras[0]!.nombre}»`
-                              : `En ${f.enOtras.length} carpetas más`}
+                        {verOtras && f.estado !== 'aqui' && f.enOtras.length > 0 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/15 text-sky-300 truncate max-w-full" title={f.enOtras.map((n) => `En «${n}»`).join(' · ')}>
+                            En «{f.enOtras[0]}»{f.enOtras.length > 1 ? ` y ${f.enOtras.length - 1} más` : ''}
                           </span>
                         )}
                       </span>
