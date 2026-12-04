@@ -331,7 +331,19 @@ const CARDMARKET_FILTROS = 'sellerCountry=1,2,3,33,35,5,6,8,9,11,12,7,14,15,37,1
 export const getCardMarketProductLink = (idProduct: number): string =>
   `https://www.cardmarket.com/es/YuGiOh/Products?idProduct=${idProduct}&${CARDMARKET_FILTROS}`;
 
+/*
+ * Direcciones de Cardmarket que no siguen la regla del nombre. Cardmarket no es
+ * constante con los guiones ("Red-Eyes-Black-Dragon" pero "TribeInfecting-Virus")
+ * y su catálogo público no trae la dirección, así que no se puede deducir: las
+ * que fallan se apuntan aquí una a una (nombre en inglés, en minúsculas → dirección).
+ */
+const DIRECCION_CARDMARKET: Record<string, string> = {
+  'tribe-infecting virus': 'TribeInfecting-Virus',
+};
+
 export const getCardMarketLink = (name: string): string => {
+  const excepcion = DIRECCION_CARDMARKET[name.trim().toLowerCase()];
+  if (excepcion) return `https://www.cardmarket.com/es/YuGiOh/Cards/${excepcion}?${CARDMARKET_FILTROS}`;
   // Las Skill: en YGOPRODeck "X (Skill Card)", en Cardmarket "X (Skill)".
   // Los guiones se quedan: "Red-Eyes" es "Red-Eyes" en la dirección, no "RedEyes".
   const clean = name
