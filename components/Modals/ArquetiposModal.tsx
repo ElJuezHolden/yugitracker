@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertTriangle, Check, Eye, EyeOff, Layers, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Eye, EyeOff, Layers, Loader2, Plus, Search, Sparkles, Target, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ApiCard, Card } from '../../types';
-import { ID_ALL, normalizeStr } from '../../utils';
+import { ID_ALL, analyzeCardType, generateId, normalizeStr } from '../../utils';
 import { EXTRA_ID_MIN } from '../../services/cardService';
 import { arquetiposSugeridos, cartasDeArquetipo, esReciente, listaArquetipos, type CartaArquetipo } from '../../services/arquetipos';
 import { displayName, useNameMode, useSpanishNames } from '../useCardName';
@@ -36,7 +36,7 @@ const hoy = () => new Date().toISOString().slice(0, 10);
 const fechaCorta = (d: string) => d.split('-').reverse().join('/');
 
 export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, toast } = useStore();
   const nombresEs = useSpanishNames();
   const modoNombres = useNameMode();
 
@@ -227,6 +227,42 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
     });
   };
   const [verOcultas, setVerOcultas] = useState(false);
+
+  /*
+   * Ponerla en WANTED desde aquí, sin abrir su ficha: lo mismo que abrirla,
+   * marcar WANTED y guardar, pero sin elegir versión (como "Todas" en Cardmarket:
+   * sin versión no se le pone precio de ninguna edición en concreto). La versión
+   * se puede elegir después editándola.
+   */
+  const ponerWanted = (carta: ApiCard) => {
+    if (!carpeta) return;
+    const { cardType, monsterType, property } = analyzeCardType(carta.type, carta.race);
+    const nueva: Card = {
+      uid: generateId(),
+      folderId: carpeta.id,
+      apiId: carta.id,
+      name: carta.name,
+      type: carta.type,
+      img: carta.card_images[0]?.image_url ?? '',
+      paid: 0,
+      lang: 'ES',
+      condition: 'NM',
+      obs: '',
+      tags: ['#wanted'],
+      is1st: false,
+      isLimited: false,
+      isWanted: true,
+      setCode: '---',
+      rarity: 'Common',
+      rarityCode: 'C',
+      level: /link/i.test(carta.type) ? carta.linkval : carta.level,
+      cardType,
+      monsterType,
+      property,
+    };
+    dispatch({ type: 'ADD_CARD', payload: nueva });
+    toast(`${nombre(carta)} en WANTED`, 'ok', () => dispatch({ type: 'DELETE_CARD', payload: nueva.uid }));
+  };
 
   const filas = useMemo(() => {
     if (!lista) return [];
@@ -661,6 +697,18 @@ export function ArquetiposModal({ onClose, onAddCard, onOpenCard }: Props) {
                     >
                       {f.oculta ? <Eye size={14} /> : <EyeOff size={14} />}
                     </button>
+                    {/* Ponerla en WANTED sin abrir su ficha: solo si falta (y no está oculta). */}
+                    {f.estado === 'falta' && !f.oculta && (
+                      <button
+                        type="button"
+                        onClick={() => ponerWanted(f.carta)}
+                        className="absolute top-10 right-2.5 p-1 rounded-md bg-black/75 text-red-300 hover:bg-black hover:text-red-400 transition-opacity opacity-0 group-hover/ficha:opacity-100 focus:opacity-100"
+                        title={`Ponerla en WANTED en «${carpeta?.name}» (sin versión; la eliges luego si quieres)`}
+                        aria-label="Poner en WANTED"
+                      >
+                        <Target size={14} />
+                      </button>
+                    )}
                     </div>
                   ))}
                 </div>
