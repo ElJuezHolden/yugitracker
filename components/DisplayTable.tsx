@@ -70,6 +70,9 @@ export function DisplayTable({ count, provisional, children }: Props) {
   return (
     <motion.div
       ref={setEl}
+      // Para saltar a una carta que aún no está pintada (ver IndiceLetras).
+      data-mesa-columnas={columnas}
+      data-mesa-paso={paso}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

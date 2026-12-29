@@ -340,6 +340,7 @@ export const CardItem: React.FC<Props> = React.memo(({ card, onPress, viewMode, 
   if (viewMode === 'display') {
       return (
           <motion.div 
+            data-uid={card.uid}
             layout={!mesa || mesa.cantidad < CARTAS_SIN_LAYOUT}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -401,6 +402,7 @@ export const CardItem: React.FC<Props> = React.memo(({ card, onPress, viewMode, 
     return (
         <motion.div 
             ref={cardRef}
+            data-uid={card.uid}
             // Sin aparición propia: la hoja del álbum ya entra girando, y una carta que
             // se fundiera al pasar de la hoja que gira a la apoyada parpadearía.
             initial={false}
@@ -474,6 +476,7 @@ export const CardItem: React.FC<Props> = React.memo(({ card, onPress, viewMode, 
         <>
             <motion.div 
                 ref={cardRef}
+            data-uid={card.uid}
                 layout
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -616,6 +619,7 @@ export const CardItem: React.FC<Props> = React.memo(({ card, onPress, viewMode, 
     <>
         <motion.div 
         ref={cardRef}
+            data-uid={card.uid}
         layout
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}

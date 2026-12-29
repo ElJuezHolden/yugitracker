@@ -155,6 +155,15 @@ main.barajando .card-container {
   content-visibility: auto;
   contain-intrinsic-size: auto 140px;
 }
+/* La carta a la que lleva el índice de letras se marca un momento. */
+.destello-indice {
+  animation: destello-indice 1.4s ease-out;
+}
+@keyframes destello-indice {
+  0%, 45% { outline: 3px solid rgb(var(--rgb-primary)); outline-offset: 2px; }
+  100% { outline: 3px solid transparent; outline-offset: 2px; }
+}
+
 .ficha-carta:hover,
 .fila-carta:hover {
   content-visibility: visible;

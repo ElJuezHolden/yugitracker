@@ -21,6 +21,10 @@ interface Props {
   /** Colores del álbum de esta carpeta, y cómo guardarlos. */
   estilo?: AlbumEstilo;
   onEstilo?: (estilo: AlbumEstilo | undefined) => void;
+  /** Carta (posición) a la que ir, del índice de letras; `n` cambia en cada salto. */
+  saltoA?: { indice: number; n: number } | null;
+  /** Avisa de la posición de la primera carta a la vista (−1 en la portada). */
+  onPrimera?: (indice: number) => void;
 }
 
 /*
@@ -454,7 +458,7 @@ function AjustesAlbum({ estilo, onCambio, onCerrar }: AjustesProps) {
 
 // --- El álbum ----------------------------------------------------------------
 
-export const AlbumView = ({ cards, onCardPress, isSelectionMode, selectedIds, onToggleSelect, titulo, portada, teclado = true, estilo, onEstilo }: Props) => {
+export const AlbumView = ({ cards, onCardPress, isSelectionMode, selectedIds, onToggleSelect, titulo, portada, teclado = true, estilo, onEstilo, saltoA, onPrimera }: Props) => {
   const { state, dispatch } = useStore();
   const cols = state.ui.albumColumns;
   const porPagina = cols * cols;
@@ -595,6 +599,18 @@ export const AlbumView = ({ cards, onCardPress, isSelectionMode, selectedIds, on
     setPagina(paginaDe(destino));
     setSalto((s) => s + 1);
   };
+
+  // Índice de letras: a la página de esa carta (si hay una hoja girando, al terminar).
+  const ultimoSalto = useRef(saltoA?.n);
+  useEffect(() => {
+    if (!saltoA || saltoA.n === ultimoSalto.current || !md || giro || girando.current) return;
+    ultimoSalto.current = saltoA.n;
+    autoAbrir.current = false;
+    cola.current = 0;
+    irA(vistaDe(Math.floor(saltoA.indice / porPagina)));
+  });
+  const primera = vista < 0 ? -1 : Math.max(0, doble ? izqDe(vista) : vista) * porPagina;
+  useEffect(() => onPrimera?.(primera), [primera, onPrimera]);
 
   const cambiarModo = (nuevo: Modo) => {
     if (girando.current) return;

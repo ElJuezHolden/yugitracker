@@ -27,6 +27,7 @@ import { useProvisionalIds } from './components/useProvisionalIds';
 import { useShuffleAnimation } from './components/useShuffleAnimation';
 import { useAltoFicha } from './components/useAltoFicha';
 import { DisplayTable } from './components/DisplayTable';
+import { IndiceLetras } from './components/IndiceLetras';
 import { usePrices } from './context/PricesContext';
 import { displayName, useNameMode, useSpanishNames } from './components/useCardName';
 import { compararCartas } from './components/ordenCartas';
@@ -467,6 +468,14 @@ function App() {
     }
   }, [baseData, isHome, sortFolders, sortFoldersDir, sortCards, sortCardsDir, filters, state.db.cards, wantedMode, soloIngles, valueOf, nombresEs, modoNombres]);
 
+  // Índice de letras: con pocas cartas no hace falta. Se mira la carpeta sin
+  // filtrar, para que el panel no aparezca y desaparezca al filtrar.
+  const conIndice = !isHome && baseData.length > 15;
+  const nombreVisible = useCallback((c: Card) => displayName(c, nombresEs, modoNombres), [nombresEs, modoNombres]);
+  const [saltoAlbum, setSaltoAlbum] = useState<{ indice: number; n: number } | null>(null);
+  const [primeraAlbum, setPrimeraAlbum] = useState(-1);
+  const irEnAlbum = useCallback((indice: number) => setSaltoAlbum((s) => ({ indice, n: (s?.n ?? 0) + 1 })), []);
+
   // Derived Values for Selection UI
   const totalSelectable = isHome 
       ? (finalData as Folder[]).filter(f => f.id !== ID_ALL).length 
@@ -564,6 +573,19 @@ function App() {
           cards={soloIngles && !isHome ? (finalData as Card[]) : isHome || activeFolderId === ID_ALL ? state.db.cards : state.db.cards.filter(c => c.folderId === activeFolderId)}
         />
 
+        <div className={conIndice ? 'flex gap-4' : undefined}>
+        {conIndice && (
+            <IndiceLetras
+                cartas={finalData as Card[]}
+                orden={sortCards}
+                vista={view}
+                nombre={nombreVisible}
+                primeraAlbum={primeraAlbum}
+                irEnAlbum={irEnAlbum}
+                seleccionando={isSelectionMode}
+            />
+        )}
+        <div className="flex-1 min-w-0">
         {/* FILTERS (Only visible in Card View) */}
         {!isHome && (
             <CardFilter 
@@ -725,6 +747,8 @@ function App() {
                             onToggleSelect={handleToggleSelectCard}
                             titulo={activeFolderId === ID_ALL ? 'Toda la colección' : carpetaActiva?.name}
                             portada={carpetaActiva?.img}
+                            saltoA={saltoAlbum}
+                            onPrimera={setPrimeraAlbum}
                             estilo={carpetaActiva?.album}
                             onEstilo={carpetaActiva ? (album) => dispatch({ type: 'SET_FOLDER_ALBUM', payload: { id: carpetaActiva.id, album } }) : undefined}
                             teclado={personalizado === undefined && !hojasBuscadas && !pimpear && !estadisticas && !wantedCm && !arquetipos && !novedades && !isCardModalOpen && !isSearchModalOpen && !isFolderModalOpen && !isThemeModalOpen && !isBackupModalOpen && !isPriceMovesOpen}
@@ -733,6 +757,8 @@ function App() {
                 </motion.div>
             )}
         </AnimatePresence>
+        </div>
+        </div>
       </main>
 
       {/* FLOATING ACTION BAR FOR SELECTION */}

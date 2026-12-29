@@ -128,6 +128,7 @@ export const CardFilter: React.FC<Props> = ({ filters, onChange, isOpen, availab
         <AnimatePresence>
             {isOpen && (
                 <motion.div 
+                    data-panel-filtros
                     initial={{ height: 0, opacity: 0, marginBottom: 0 }}
                     animate={{ height: 'auto', opacity: 1, marginBottom: 16 }}
                     exit={{ height: 0, opacity: 0, marginBottom: 0 }}
