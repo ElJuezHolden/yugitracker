@@ -262,10 +262,15 @@ const esPrecio = (x) => typeof x === 'number' && x > 0;
 const cifra = (x) => (esPrecio(x) ? redondear(x) : null);
 /** idProduct → { ref: precio de referencia, cifras: [desde, tendencia, media1, media7, media30] } */
 const precioProducto = new Map();
+/** idProduct → precio "desde", de los que están a la venta pero aún no se ha vendido ninguno. */
+const soloOferta = new Map();
 for (const g of priceGuides) {
   const medias = [g.avg1, g.avg7, g.avg30].filter(esPrecio);
   const ref = medias.length ? Math.min(...medias) : esPrecio(g.trend) ? g.trend : null;
-  if (ref == null) continue;
+  if (ref == null) {
+    if (esPrecio(g.low)) soloOferta.set(g.idProduct, g.low);
+    continue;
+  }
   precioProducto.set(g.idProduct, { ref: redondear(ref), cifras: [g.low, g.trend, g.avg1, g.avg7, g.avg30].map(cifra) });
 }
 
@@ -884,6 +889,11 @@ const dudosas = [];
 /** Y al revés: más productos que rarezas (variantes de arte), también más abajo. */
 const conVariantes = [];
 /**
+ * Cartas con algún producto sin vender todavía: contándolo hay más productos que
+ * rarezas, así que el reparto por precio de los demás no es de fiar (ver más abajo).
+ */
+const conSinVender = [];
+/**
  * "expansión|carta" con alguna versión de YGOPRODeck que se quedó sin producto: sus
  * productos sin asignar no se sabe de qué rareza son, así que no se publican
  * como sobrantes (la web se los daba a todas sus versiones, con el mismo precio).
@@ -1096,6 +1106,12 @@ function asignarEnOrden(impresiones, productosCarta, clave) {
     if (fijo) porRareza.set(imp.rarity, fijo);
   }
   if (impresiones.some((imp) => !porRareza.has(imp.rarity))) sinProducto.add(clave);
+  guardarReparto(impresiones, porRareza);
+  return rarezas.length;
+}
+
+/** Apunta el producto (y sus precios) de cada impresión según su rareza. */
+function guardarReparto(impresiones, porRareza) {
   for (const imp of impresiones) {
     const producto = porRareza.get(imp.rarity);
     if (producto == null) continue;
@@ -1109,7 +1125,6 @@ function asignarEnOrden(impresiones, productosCarta, clave) {
     if (!productoDe.has(imp.id)) productoDe.set(imp.id, {});
     productoDe.get(imp.id)[clave] = producto.idProduct;
   }
-  return rarezas.length;
 }
 
 const informe = [];
@@ -1200,6 +1215,13 @@ for (const [nombreSet, cartasSet] of ordenSets) {
     }
     if (productosCarta.length && productosCarta.length < rarezas && rarezas > 1) dudosas.push({ exp, n, impresiones, productosCarta });
     if (productosCarta.length > rarezas) conVariantes.push({ nombreSet, exp, n, impresiones, productosCarta });
+    // Los que aún no se han vendido, dados de alta a la vez que los otros.
+    const sinVender = (expansiones.get(exp).get(n) ?? [])
+      .filter((p) => soloOferta.has(p.idProduct))
+      .map((p) => ({ precio: null, oferta: soloOferta.get(p.idProduct), idProduct: p.idProduct, t: fechaProducto(p) }))
+      .filter((x) => x.t > FECHA_UTIL && productosCarta.some((y) => Math.abs(x.t - y.t) < DIA_REAL_MS));
+    if (sinVender.length && productosCarta.length + sinVender.length > rarezas)
+      conSinVender.push({ nombreSet, exp, n, impresiones, productosCarta: [...productosCarta, ...sinVender] });
   }
 }
 
@@ -1250,8 +1272,10 @@ try {
  * productos, se emparejan; si no, esa carta se queda sin precio en ese set.
  */
 let variantesAnadidas = 0;
+/** Las del reparto corrido (alguna versión sin vender): id → sus claves, para mover el historial. */
+const corridas = new Map();
 try {
-  const sets = [...new Set(conVariantes.map((v) => v.nombreSet))];
+  const sets = [...new Set([...conVariantes, ...conSinVender].map((v) => v.nombreSet))];
   /** set → código → [{ rareza, descripcion }] */
   const listas = new Map();
   for (let i = 0; i < sets.length; i += 50) {
@@ -1339,6 +1363,53 @@ try {
     sinProducto.delete(`${exp}|${n}`);
     asignarEnOrden(todas, productosCarta, `${exp}|${n}`);
     variantesAnadidas += nuevas.length;
+  }
+
+  /*
+   * Lo mismo, con alguna versión que nadie ha vendido aún. Galaxy Defense Robot
+   * Orbital 7 (MAMS-EN012) tiene 4 productos: Ultra 0,27 €, Ultra de arte
+   * extendido 9,85 €, Starlight 96 € y Grand Master sin ventas (desde 599 €). Sin
+   * contar el último quedaban 3 productos para las 3 rarezas de YGOPRODeck y se
+   * repartían corridos: la Starlight con el precio de la de arte extendido y la
+   * Grand Master con el de la Starlight.
+   *
+   * El que no tiene ventas se ordena por su "desde", y no se le pone precio. Solo
+   * si Yugipedia da la variante que falta, cuadran todos y el orden por precio es
+   * también el de alta en Cardmarket (V.1, V.2…), que es el de las rarezas.
+   */
+  const valor = (x) => (x.precio ? precioEstable(x) : x.oferta);
+  for (const { nombreSet, exp, n, impresiones, productosCarta } of conSinVender) {
+    const lista = listas.get(nombreSet);
+    if (!lista || impresiones.every((imp) => /^RA0[1-5]-/.test(imp.code))) continue;
+    const nuevas = [];
+    for (const imp of impresiones) {
+      const entradas = (lista.get(imp.code) ?? []).filter((e) => !e.sinRareza && plana(rarezaCompleta(e.rareza)) === plana(imp.rarity));
+      const variantes = entradas.filter((e) => e.descripcion);
+      if (entradas.length < 2 || variantes.length === entradas.length) continue;
+      for (const v of variantes) {
+        const rarity = `${imp.rarity} (${titulo(v.descripcion)})`;
+        if (![...impresiones, ...nuevas].some((x) => x.code === imp.code && x.rarity === rarity)) nuevas.push({ ...imp, rarity });
+      }
+    }
+    if (nuevas.length === 0) continue;
+    const todas = [...impresiones, ...nuevas];
+    const rarezas = [...new Set(todas.map((i) => i.rarity))].sort((a, b) => rango(a) - rango(b));
+    const porAlta = [...productosCarta].sort((a, b) => a.idProduct - b.idProduct);
+    const cuadra = rarezas.length === porAlta.length && porAlta.every((x, i) => i === 0 || valor(x) > valor(porAlta[i - 1]));
+    if (!cuadra) continue;
+    // Fuera el reparto de antes, que iba corrido.
+    for (const imp of impresiones) {
+      const clave = `${imp.code}|${imp.rarity}`;
+      const antes = productoDe.get(imp.id)?.[clave];
+      if (antes == null) continue;
+      conPrecio--;
+      asignados.delete(antes);
+      for (const m of [deHoy, cifrasDe, productoDe]) delete m.get(imp.id)[clave];
+    }
+    guardarReparto(todas, new Map(rarezas.map((r, i) => [r, porAlta[i]]).filter(([, x]) => x.precio)));
+    sinProducto.delete(`${exp}|${n}`);
+    variantesAnadidas += nuevas.length;
+    corridas.set(impresiones[0].id, todas.map((i) => `${i.code}|${i.rarity}`));
   }
 } catch (e) {
   yugipediaCaida = true;
@@ -1830,6 +1901,29 @@ for (const [id, cambiosClave] of renombrar) {
 }
 
 /*
+ * Las que iban corridas (ver arriba): cada historial, con su producto. Van en
+ * cadena (el de la Grand Master es de la Starlight, y el de esta, de la de arte
+ * extendido) y la última se queda sin él, así que se reparten todos a la vez.
+ */
+for (const [id, claves] of corridas) {
+  const { cartas: porCarta, productos: porProducto } = historiales[id % TROZOS];
+  const historial = porCarta[id];
+  const productos = porProducto[id];
+  if (!historial || !productos) continue;
+  const guardados = new Map(claves.filter((k) => productos[k] != null).map((k) => [productos[k], historial[k] ?? []]));
+  for (const k of claves) {
+    const producto = productoDe.get(id)?.[k];
+    if (productos[k] == null && !guardados.has(producto)) continue;
+    if (productos[k] === producto) continue;
+    delete historial[k];
+    delete productos[k];
+    if (!guardados.has(producto)) continue;
+    historial[k] = guardados.get(producto);
+    productos[k] = producto;
+  }
+}
+
+/*
  * El historial es del producto, no de la clave: si una versión pasa a otro
  * producto y el que tenía es hoy el de otra versión de la carta que aún no
  * tiene historial, se lo lleva. Las cartas de una colección reimpresa que
@@ -2047,5 +2141,5 @@ try {
   // Sin archivo de nombres no hay nada que completar.
 }
 console.log(
-  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${edicionesAnadidas} ediciones de Yugipedia para cartas que YGOPRODeck tiene sin ninguna; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas, ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta (${skillsCasadas} de cartas Skill); ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
+  `${conPrecio} de ${versiones} versiones con precio de Cardmarket (${setsSinPareja} sets sin pareja); ${numSobrantes} productos sobrantes; ${cambios} precios nuevos o cambiados; ${rarezasCorregidas} rarezas corregidas con Yugipedia; ${edicionesAnadidas} ediciones de Yugipedia para cartas que YGOPRODeck tiene sin ninguna; ${especiales} Ultra Rare de letras plateadas; ${dudasResueltas} de ${dudosas.length} cartas con rarezas de más resueltas con Yugipedia; ${variantesAnadidas} variantes de arte añadidas (${corridas.size} cartas con alguna versión sin vender), ${promosAnadidas} promos de lanzamiento (${conVariantes.length} cartas con más productos que rarezas); ${nombresAlias} nombres en español para artes alternativos; ${cartasExtra.length} cartas que YGOPRODeck no tiene, sacadas de Yugipedia (${fichasGaleria} fichas de su galería, ${fichasConPrecio} con precio); ${reediciones25} versiones de reediciones del 25 aniversario; ${reimpresiones} reimpresiones de ${REIMPRESIONES.size} colecciones separadas de su original; ${impresionesDeColecciones} impresiones de ${setsDeYugipedia.size} colecciones que YGOPRODeck no tiene; ${otroNombre.size} nombres de Cardmarket casados con su carta (${skillsCasadas} de cartas Skill); ${preciosEs} precios de ediciones españolas con expansión propia.${yugipediaCaida ? ` SIN YUGIPEDIA: se mantuvo el reparto de ayer en ${repartosMantenidos} cartas.` : ''}`,
 );
